@@ -1,0 +1,22 @@
+[package]
+name = "ratonera-input"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Mice of any brand through Linux input events"
+
+[dependencies]
+ratonera-model.workspace = true
+ratonera-engine.workspace = true
+evdev.workspace = true
+rustix.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,15 @@
+# pacman reloads the device rules by itself, which takes back no access that they gave.
+post_install() {
+  modprobe -q uinput 2>/dev/null || true
+  echo 'If your mouse is not found, unplug its receiver and plug it in again.'
+}
+
+# The script that does it is one of the files that go.
+pre_remove() {
+  cp /usr/lib/ratonera/reload-rules /run/ratonera-reload-rules
+}
+
+post_remove() {
+  sh /run/ratonera-reload-rules
+  rm -f /run/ratonera-reload-rules
+}

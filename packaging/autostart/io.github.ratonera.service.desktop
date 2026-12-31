@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Ratonera service
+Comment=For desktops that do not tell systemd when they start, such as Xfce and MATE. Starts only what is switched on in Ratonera
+Exec=sh -c "systemctl --user --quiet is-enabled ratonerad.service && if systemctl --user --quiet is-active graphical-session.target; then systemctl --user --no-block start ratonerad.service; else systemctl --user --no-block restart ratonerad.service; fi"
+NoDisplay=true
+X-systemd-skip=true
+X-GNOME-HiddenUnderSystemd=true

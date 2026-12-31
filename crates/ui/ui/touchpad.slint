@@ -1,0 +1,72 @@
+import { Theme } from "theme.slint";
+import { Action, Asking, Block, Cards, Slide, Switch, Words } from "controls.slint";
+import { Page, SlideKind, Question } from "page.slint";
+import { Bar, SpeedBar } from "speed.slint";
+
+export component Touchpad inherits Cards {
+    in property <length> bar;
+    if Page.has-speed : SpeedBar { height: root.bar; title: "Pointer speed"; }
+    if Page.scroll-speed.place >= 0 : Bar {
+        height: root.bar;
+        title: "Scroll speed";
+        text: Page.scroll-speed.words;
+        edited(text) => { Page.typing-scroll-speed(text); }
+        nudged(more) => { Page.nudge-slider(SlideKind.scroll-speed, more); }
+        // Like the ruler above it.
+        slider := Slide {
+            x: parent.from - 12px;
+            y: (parent.height - 56px) / 2 + 4px;
+            width: parent.width - self.x - 40px;
+            kind: SlideKind.scroll-speed;
+            label: "Scroll speed";
+            value: Page.scroll-speed;
+        }
+        Text { x: slider.x + 8px; y: slider.y + 35px; text: "Slow"; font-size: Theme.small; color: Theme.dim; accessible-role: none; }
+        Text { x: slider.x + slider.width - self.width - 8px; y: slider.y + 35px; text: "Fast"; font-size: Theme.small; color: Theme.dim; accessible-role: none; }
+    }
+    if Page.switches.length > 0 : Block {
+        if Page.has-mac-style : Switch {
+            text: "Mac-style touchpad";
+            tip: "All of the settings below at once";
+            strong: true;
+            on: Page.mac-style;
+            clicked => { Page.switch-mac-style(); }
+        }
+        if Page.has-mac-style : Rectangle { height: 1px; background: Theme.up; }
+        grid := Rectangle {
+            property <int> columns: self.width > 520px ? 2 : 1;
+            property <length> pitch: (self.width + 2 * Theme.inset) / self.columns;
+            height: ceil(Page.switches.length / self.columns) * Theme.line-height;
+            for line[i] in Page.switches : Switch {
+                x: mod(i, grid.columns) * grid.pitch;
+                y: floor(i / grid.columns) * Theme.line-height;
+                width: grid.pitch - 2 * Theme.inset;
+                text: line.name;
+                tip: line.hint;
+                on: line.now;
+                clicked => { Page.switch(i); }
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: Theme.inset;
+        spacing: 8px;
+        Words { horizontal-stretch: 1; min-width: 0; text: Page.about-off-with-mouse; font-size: Theme.hint; color: Theme.dim; vertical-alignment: center; }
+        if Page.can-reset-touchpad : Asking {
+            horizontal-stretch: 0;
+            question: Question.reset-touchpad;
+            quiet: true;
+            text: "Restore original settings";
+            tip: "As they were before Ratonera changed them";
+            sure: "Restore original settings";
+            returns: "reset-touchpad";
+            confirmed => { Page.reset-touchpad(); }
+        }
+        Action {
+            horizontal-stretch: 0;
+            quiet: true;
+            text: "More in " + Page.touchpad-desktop + " settings";
+            clicked => { Page.open-touchpad-settings(); }
+        }
+    }
+}

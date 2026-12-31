@@ -1,0 +1,273 @@
+import { Theme, Focus, Shapes } from "theme.slint";
+import { Action, Asking, Choices, Name, Press, Scroll, Segments, Sheet, Stepper, Words } from "controls.slint";
+import { Blank } from "notice.slint";
+import { Page, NumberKind, Question } from "page.slint";
+
+component Word inherits Text {
+    vertical-alignment: center;
+    font-size: Theme.body-text;
+    color: Theme.dim;
+}
+
+// As it is on a keyboard.
+export component Cap inherits Rectangle {
+    in property <string> text;
+    in property <bool> now;
+    in property <bool> hover;
+    height: Theme.control;
+    min-width: max(40px, words.preferred-width + 24px);
+    border-radius: 9px;
+    background: root.now ? Theme.accent.mix(Theme.ink, 0.7) : Theme.line;
+    Rectangle {
+        y: 0;
+        height: root.height - 3px;
+        border-radius: 8px;
+        background: root.now ? Theme.accent : root.hover ? Theme.higher : Theme.card;
+        words := Text {
+            text: root.text;
+            font-size: Theme.body-text;
+            font-weight: 700;
+            color: root.now ? Theme.on-accent : Theme.ink;
+            accessible-role: none;
+        }
+    }
+}
+
+// The keys in their order, and before each how long is waited. Tab stops at one of them, and the
+// arrow keys go through the others.
+component Keys inherits Scroll {
+    property <int> stop;
+    property <int> next: -1;
+    property <int> last: Page.keys.length - 1;
+    function go-to(i: int) {
+        root.stop = i.clamp(0, root.last);
+        root.next = root.stop;
+    }
+    needs: flow.preferred-height;
+    flow := FlexboxLayout {
+        x: 0;
+        y: 0;
+        width: root.width - Theme.scroll-mark;
+        height: self.preferred-height;
+        padding: 4px;
+        spacing: 8px;
+        cross-axis-line-alignment: start;
+        cross-axis-alignment: center;
+        for step[i] in Page.keys : HorizontalLayout {
+            spacing: 8px;
+            if step.wait != "" : Word { text: step.wait; font-size: Theme.hint; accessible-role: none; }
+            key := Press {
+                property <bool> wanted: root.next == i;
+                changed wanted => {
+                    if (self.wanted) {
+                        self.take-focus();
+                        root.next = -1;
+                    }
+                }
+                label: step.name;
+                accessible-description: step.hint;
+                accessible-item-selectable: true;
+                accessible-item-selected: step.now;
+                ring-gap: -1px;
+                border-radius: 9px;
+                tab-stop: i == min(root.stop, root.last);
+                clicked => {
+                    root.stop = i;
+                    Page.choose-key(i);
+                }
+                key(event) => {
+                    if (event.text == Key.RightArrow || event.text == Key.DownArrow) {
+                        root.go-to(i + 1);
+                        return accept;
+                    }
+                    if (event.text == Key.LeftArrow || event.text == Key.UpArrow) {
+                        root.go-to(i - 1);
+                        return accept;
+                    }
+                    if (event.text == Key.Delete && step.now) {
+                        Page.remove-key();
+                        root.go-to(i);
+                        return accept;
+                    }
+                    reject
+                }
+                HorizontalLayout { Cap { text: step.name; now: step.now; hover: key.hover; } }
+            }
+        }
+    }
+}
+
+component Editor inherits Scroll {
+    property <bool> has-key: Page.key-name != "";
+    // Beside a panel there is no room for all the buttons under the keys.
+    property <bool> is-narrow: self.width < 450px;
+    // A row of keys and what is around it, and then the line of the chosen one.
+    property <length> keys: root.has-key ? 129px : 60px;
+    property <length> rows: root.keys + 3 * Theme.control + 58px;
+    // Closer together before it has to scroll.
+    property <length> between: self.height < root.rows + 4 * 10px ? 5px : 10px;
+    needs: root.rows + 4 * root.between;
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width - (root.interactive ? Theme.scroll-mark : 0px);
+        height: root.content-height;
+        spacing: root.between;
+        HorizontalLayout {
+            height: Theme.control;
+            spacing: 8px;
+            // The words begin where those below do.
+            padding-left: -10px;
+            if !delete.asks || Page.also-played-by == "" : Name { horizontal-stretch: 1; label: "Name of the macro"; text: Page.macro-name; edited(text) => { Page.typing-macro-name(text); } }
+            if delete.asks && Page.also-played-by != "" : HorizontalLayout {
+                horizontal-stretch: 1;
+                padding-left: 10px;
+                Words { min-width: 0px; text: Page.also-played-by; font-size: Theme.hint; vertical-alignment: center; overflow: elide; }
+            }
+            delete := Asking {
+                horizontal-stretch: 0;
+                question: Question.delete-macro;
+                quiet: true;
+                text: "Delete";
+                label: "Delete " + Page.macro-name;
+                sure: "Delete " + Page.macro-name;
+                about: Page.plays-it;
+                returns: "delete-macro";
+                confirmed => { Page.delete-macro(); Focus.back = Page.macros.length > 0 ? "macros" : "record-macro"; }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: root.keys;
+            background: Theme.up;
+            border-radius: Theme.rounded;
+            VerticalLayout {
+                padding: 8px;
+                spacing: 8px;
+                Rectangle {
+                    vertical-stretch: 1;
+                    Keys { x: 0; y: 0; width: parent.width; height: parent.height; }
+                }
+                // Only for the chosen one.
+                if root.has-key : Rectangle { vertical-stretch: 0; height: 1px; background: Theme.higher; }
+                if root.has-key : HorizontalLayout {
+                    vertical-stretch: 0;
+                    height: Theme.control;
+                    padding-left: 8px;
+                    spacing: 10px;
+                    Word { horizontal-stretch: 0; max-width: 110px; text: Page.key-name; font-weight: 700; color: Theme.ink; overflow: elide; }
+                    if Page.wait >= 0 : Word { horizontal-stretch: 0; text: "Wait"; }
+                    if Page.wait >= 0 : Stepper { label: "wait before " + Page.key-name; unit: "ms"; value: Page.wait; kind: NumberKind.wait; background: Theme.card; }
+                    if Page.held >= 0 : Word { horizontal-stretch: 0; text: "Hold"; }
+                    if Page.held >= 0 : Stepper { label: "how long " + Page.key-name + " is held"; unit: "ms"; value: Page.held; kind: NumberKind.held; background: Theme.card; }
+                    Rectangle { horizontal-stretch: 1; min-width: 0; }
+                }
+            }
+        }
+        HorizontalLayout {
+            height: Theme.control;
+            spacing: 8px;
+            alignment: start;
+            Action { text: "Add key"; tip: root.has-key ? "After " + Page.key-name : ""; returns: "add-key"; clicked => { Page.add-key(); } }
+            // Beside the other one that is about the chosen key.
+            if root.has-key : Action { quiet: true; text: "Remove key"; label: "Remove key " + Page.key-name; clicked => { Page.remove-key(); } }
+            Action { text: "Record again"; returns: "record-again"; clicked => { Page.record-again(); } }
+            if Page.has-timing && !(root.is-narrow && root.has-key) : Action { quiet: true; text: "Timing"; tip: "Speed, and the time between the keys"; returns: "timing"; clicked => { Page.show-timing(); } }
+        }
+        VerticalLayout {
+            HorizontalLayout {
+                height: 40px;
+                spacing: 12px;
+                alignment: start;
+                Segments { lines: Page.modes; strong: true; plain: Theme.up; chosen(i) => { Page.choose-mode(i); } }
+                if Page.times >= 0 : VerticalLayout {
+                    alignment: center;
+                    Stepper { label: "repeat"; room: 56px; value: Page.times; kind: NumberKind.times; }
+                }
+            }
+            Text { height: 18px; text: Page.mode-about; font-size: Theme.hint; color: Theme.dim; vertical-alignment: bottom; overflow: elide; }
+        }
+        HorizontalLayout {
+            height: Theme.control;
+            spacing: 12px;
+            Word { horizontal-stretch: 0; text: Page.button-title; }
+            Word { horizontal-stretch: 1; min-width: 0px; text: Page.played-by; color: Theme.ink; overflow: elide; accessible-label: Page.plays-it; }
+            Action { text: "Assign to button"; tip: Page.plays-it; clicked => { Page.put-on-button(); } }
+        }
+    }
+}
+
+export component Macros inherits Rectangle {
+    in property <length> foot;
+    // Beside a panel there is room for one of the two.
+    property <bool> is-narrow: self.width < 640px;
+    // In the lowest window two lines of it would take the place of the macro beside a panel. It is
+    // there again without that.
+    property <bool> tells-risk: !root.is-narrow || self.height >= 340px;
+    property <length> room: self.height - root.foot - (root.tells-risk ? risk.height + 8px : 0px);
+    if Page.records-new-macro : Blank {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.room;
+        has-mouse: true;
+        title: "New macro";
+        text: "Its keys appear here when you stop.";
+    }
+    if Page.macros.length == 0 && !Page.records-new-macro : Blank {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.room;
+        has-mouse: true;
+        title: "No macros yet";
+        text: "One button presses several keys for you, like Ctrl+C, Alt+Tab, Ctrl+V.";
+        HorizontalLayout {
+            alignment: start;
+            Action { text: "Record macro"; strong: true; returns: "record-macro"; clicked => { Page.record-macro(); } }
+        }
+    }
+    if Page.macros.length > 0 && !Page.records-new-macro : HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.room;
+        spacing: Theme.gap;
+        if !root.is-narrow : VerticalLayout {
+            horizontal-stretch: 0;
+            width: min(260px, root.width * 0.28);
+            spacing: 8px;
+            Sheet {
+                vertical-stretch: 1;
+                Choices {
+                    x: Theme.list-inset;
+                    y: Theme.list-inset;
+                    width: parent.width - 2 * self.x;
+                    height: parent.height - 2 * self.y;
+                    stacked: true;
+                    lines: Page.macros;
+                    returns: "macros";
+                    follows: true;
+                    one-stop: true;
+                    chosen(i) => { Page.open-macro(i); }
+                }
+            }
+            if Page.macro-plays : Action { text: "Stop all macros"; clicked => { Page.stop-macros(); } }
+            Action { text: "Record macro"; icon: Shapes.plus; returns: "record-macro"; clicked => { Page.record-macro(); } }
+        }
+        Sheet {
+            horizontal-stretch: 1;
+            Editor { x: Theme.inset; y: Theme.gap; width: parent.width - 2 * self.x; height: parent.height - 2 * self.y; }
+        }
+    }
+    risk := Words {
+        visible: root.tells-risk;
+        x: 0;
+        y: root.height - root.foot - self.height;
+        width: root.width;
+        height: self.preferred-height;
+        text: "Some online games punish the use of macros, even with a ban. Use them at your own risk.";
+        font-size: Theme.small;
+        color: Theme.dim;
+    }
+}

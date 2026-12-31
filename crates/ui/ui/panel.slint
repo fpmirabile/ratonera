@@ -1,0 +1,600 @@
+import { Theme, Focus, Shapes } from "theme.slint";
+import { Action, Choices, CopyButton, Field, Heading, Icon, IconButton, Input, Press, Ring, Scroll, Search, Sheet, Slide, Stepper, Values, Words } from "controls.slint";
+import { Cap } from "macros.slint";
+import { Layout } from "mouse.slint";
+import { Page, Offered, PanelKind, SlideKind, NumberKind, Finds, Question } from "page.slint";
+
+// Below the title: words and settings, which may be more than there is room for.
+component Under inherits Scroll {
+    in property <length> spacing;
+    x: 0;
+    needs: all.preferred-height;
+    all := VerticalLayout {
+        width: parent.width;
+        alignment: start;
+        padding: Theme.inset;
+        padding-top: 0px;
+        spacing: root.spacing;
+        @children
+    }
+}
+
+component Listening inherits VerticalLayout {
+    in property <string> title;
+    in property <string> text;
+    in property <string> done;
+    in property <bool> strong;
+    // What arrives is kept, so it can be seen that it does.
+    in property <bool> records;
+    in property <bool> low;
+    callback clicked();
+    alignment: start;
+    spacing: root.low ? 12px : 16px;
+    padding-left: Theme.inset;
+    padding-right: Theme.inset;
+    padding-top: 4px;
+    HorizontalLayout {
+        spacing: 10px;
+        if root.records : Rectangle { horizontal-stretch: 0; width: 12px; Rectangle { height: 12px; border-radius: 6px; background: Theme.fault; } }
+        Text { horizontal-stretch: 1; text: root.title; font-size: Theme.heading; font-weight: 700; color: Theme.ink; wrap: word-wrap; accessible-live-region: polite; }
+    }
+    Rectangle {
+        // It stays as high, so that the button stays where it is.
+        height: !root.records ? 56px : root.low ? 104px : 148px;
+        background: Theme.up;
+        border-width: 2px;
+        border-color: Theme.accent;
+        border-radius: Theme.rounded;
+        clip: true;
+        accessible-role: AccessibleRole.text;
+        accessible-label: Page.heard;
+        accessible-live-region: polite;
+        if !root.records || Page.heard == "" : Text {
+            x: 16px;
+            width: parent.width - 32px;
+            text: Page.heard == "" ? "Waiting..." : Page.heard;
+            font-size: Theme.heading;
+            color: Page.heard == "" ? Theme.dim : Theme.ink;
+            overflow: elide;
+        }
+        if root.records : FlexboxLayout {
+            x: 12px;
+            // The last ones are in sight.
+            y: min(12px, parent.height - 12px - self.height);
+            width: parent.width - 24px;
+            height: self.preferred-height;
+            spacing: 8px;
+            cross-axis-line-alignment: start;
+            for name in Page.heard-keys : Cap { text: name; }
+        }
+    }
+    Words { text: root.text; color: Theme.dim; }
+    HorizontalLayout {
+        alignment: start;
+        done := Action { text: root.done; strong: root.strong; clicked => { root.clicked(); } }
+    }
+}
+
+// A field with a word before it.
+component Named inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> label;
+    in property <string> text;
+    callback edited(string);
+    callback accepted <=> field.accepted;
+    public function take-focus() { field.focus(); }
+    spacing: 12px;
+    Text { horizontal-stretch: 0; width: 52px; text: root.title; font-size: Theme.body-text; color: Theme.dim; vertical-alignment: center; accessible-role: none; }
+    field := Field { label: root.label; text: root.text; edited(text) => { root.edited(text); } }
+}
+
+// Something to choose, with what is good to know about it beside its name, or under it when that
+// is longer. It is never cut: what a button does already has no tooltip.
+component Offer inherits Press {
+    in property <Offered> line;
+    // Of one line. Lower where the window is, so that the ready-made ones are in sight together.
+    in property <length> line-height;
+    label: line.name;
+    tip: line.tip;
+    accessible-description: line.tip == "" ? line.hint : line.hint == "" ? line.tip : line.hint + ". " + line.tip;
+    accessible-item-selectable: true;
+    accessible-item-selected: line.now;
+    property <length> end: line.now ? 40px : 16px;
+    property <bool> is-long: name.preferred-width + hint.preferred-width + 28px + root.end > self.width;
+    height: self.is-long && line.hint != "" ? 42px + hint.height : root.line-height;
+    ring-gap: -3px;
+    border-radius: Theme.rounded;
+    background: line.now ? Theme.accent : self.down || self.hover ? Theme.up : transparent;
+    name := Text {
+        x: 16px;
+        y: root.is-long && root.line.hint != "" ? 9px : (root.height - self.height) / 2;
+        width: min(self.preferred-width, root.width - 16px - root.end);
+        text: root.line.name;
+        font-size: Theme.body-text;
+        font-weight: root.line.now ? 700 : 400;
+        color: root.line.now ? Theme.on-accent : Theme.ink;
+        overflow: elide;
+        accessible-role: none;
+    }
+    hint := Text {
+        x: root.is-long ? 16px : root.width - self.width - root.end;
+        y: root.is-long ? root.height - self.height - 10px : (root.height - self.height) / 2;
+        width: min(self.preferred-width, root.width - 16px - root.end);
+        height: self.preferred-height;
+        text: root.line.hint;
+        font-size: Theme.hint;
+        color: root.line.now ? Theme.on-accent : Theme.dim;
+        wrap: word-wrap;
+        accessible-role: none;
+    }
+    if root.line.now : Icon { x: root.width - self.width - 14px; commands: Shapes.check; ink: Theme.on-accent; }
+}
+
+// The panel opens with the best choice at hand.
+component Offers inherits Scroll {
+    in property <length> line-height;
+    in property <bool> takes-focus;
+    in property <string> nothing;
+    needs: all.preferred-height;
+    all := VerticalLayout {
+        x: 0;
+        width: root.width - Theme.scroll-mark;
+        alignment: start;
+        for line[i] in Page.choices : VerticalLayout {
+            if line.heading : Text {
+                height: 32px;
+                text: "    " + line.name;
+                font-size: Theme.hint;
+                color: Theme.dim;
+                vertical-alignment: bottom;
+            }
+            if !line.heading : Offer {
+                line: line;
+                line-height: root.line-height;
+                // What it does already is no choice, so the keyboard goes on to the next one.
+                enabled: !line.now;
+                returns: "offer" + i;
+                property <bool> is-left: self.has-focus && line.now;
+                changed is-left => { if (self.is-left) { Focus.back = "offer" + (i + 1); } }
+                clicked => { Page.choose(i); }
+                init => { if (root.takes-focus && !line.now && (i == 0 || (i == 1 && Page.choices[0].now))) { self.take-focus(); } }
+            }
+        }
+        if Page.choices.length == 0 : HorizontalLayout {
+            padding-left: 16px;
+            Text { height: root.line-height; text: root.nothing; font-size: Theme.body-text; color: Theme.dim; vertical-alignment: center; }
+        }
+    }
+}
+
+// What the service has written down lately, the newest last.
+component Logs inherits VerticalLayout {
+    property <bool> has-some: Page.logs != "";
+    spacing: 10px;
+    if !root.has-some : Words {
+        text: Page.logs-are-read ? Page.no-logs : "One moment...";
+        color: Theme.dim;
+        accessible-live-region: polite;
+    }
+    Rectangle {
+        visible: root.has-some;
+        vertical-stretch: 1;
+        in-sight := Rectangle {
+            background: Theme.up;
+            border-radius: Theme.rounded;
+            clip: true;
+            scroll := Scroll {
+                x: 12px;
+                y: 8px;
+                width: parent.width - 18px;
+                height: parent.height - 16px;
+                needs: lines.preferred-height;
+                function end() { self.content-y = self.height - self.content-height; }
+                init => { self.end(); }
+                changed content-height => { self.end(); }
+                lines := Input {
+                    x: 0;
+                    y: 0;
+                    width: scroll.width - 12px;
+                    height: self.preferred-height;
+                    text: Page.logs;
+                    enabled: root.has-some;
+                    read-only: true;
+                    single-line: false;
+                    wrap: word-wrap;
+                    accessible-label: "Logs";
+                    font-size: Theme.small;
+                    // The arrow keys go through them.
+                    cursor-position-changed(at) => {
+                        if (self.has-focus) {
+                            scroll.content-y = max(min(scroll.content-y, -at.y), scroll.height - at.y - 24px);
+                        }
+                    }
+                }
+            }
+        }
+        if lines.has-focus && Focus.visible : Ring { gap: -3px; corner: Theme.rounded; }
+    }
+    if root.has-some : HorizontalLayout {
+        vertical-stretch: 0;
+        alignment: start;
+        CopyButton {
+            what: " logs";
+            copy => {
+                lines.select-all();
+                lines.copy();
+            }
+        }
+    }
+}
+
+export component Panel inherits Sheet {
+    in property <bool> low;
+    in property <bool> roomy;
+    // Of the title.
+    property <length> top: root.low ? 48px : root.roomy ? 60px : 56px;
+    // Of a list with what is above and below it, which has room of its own beside its words.
+    property <length> list-top: root.top - 4px;
+    property <length> side: 16px;
+    property <length> foot: root.low ? 10px : 14px;
+    accessible-role: groupbox;
+    accessible-label: Page.panel-title;
+    // It lies over the page, which must not get what is meant for it.
+    TouchArea { }
+
+    Text {
+        x: Theme.inset;
+        y: root.low ? 6px : 12px;
+        width: root.width - self.x - 60px;
+        height: 36px;
+        text: Page.panel-title;
+        font-size: Theme.title;
+        font-weight: 700;
+        color: Theme.ink;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    IconButton {
+        x: root.width - self.width - (root.low ? 8px : 14px);
+        y: root.low ? 6px : 12px;
+        icon: Shapes.close;
+        plain: Theme.up;
+        over: Theme.higher;
+        // What is not done is gone with it.
+        label: Page.panel == PanelKind.describe ? "Cancel" : "Close";
+        returns: "close";
+        clicked => { Page.close(); }
+        // Nothing else in the panel does.
+        init => { if ((Page.panel == PanelKind.pointer && Page.rates.length == 0) || Page.panel == PanelKind.logs) { self.take-focus(); } }
+    }
+    if Page.panel == PanelKind.choose || Page.panel == PanelKind.open-program || Page.panel == PanelKind.add-key : VerticalLayout {
+        x: root.side;
+        y: root.list-top;
+        width: root.width - 2 * self.x;
+        height: root.height - self.y - root.foot;
+        spacing: 8px;
+        Search {
+            vertical-stretch: 0;
+            label: Page.panel == PanelKind.add-key ? "Search keys" : Page.panel == PanelKind.open-program ? "Search apps" : "Search actions";
+            text <=> Page.search;
+            edited(text) => { Page.find(text); }
+            accepted => { if (Page.choices.length > 0 && Page.search != "") { Page.choose(0); } }
+        }
+        if Page.does-precision && Page.panel == PanelKind.choose : HorizontalLayout {
+            vertical-stretch: 0;
+            padding-left: 16px;
+            spacing: 12px;
+            Text { horizontal-stretch: 1; text: "While held"; font-size: Theme.body-text; color: Theme.ink; vertical-alignment: center; }
+            Stepper { label: "DPI while held"; unit: "DPI"; room: 92px; value: Page.precision; kind: NumberKind.precision; }
+        }
+        Offers {
+            line-height: root.roomy ? 44px : 36px;
+            vertical-stretch: 1;
+            min-height: 48px;
+            takes-focus: Page.search == "";
+            nothing: Page.panel == PanelKind.add-key ? "No key found" : Page.panel == PanelKind.open-program ? "No app found" : "No action found";
+        }
+        if Page.panel != PanelKind.open-program : HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 8px;
+            Action { horizontal-stretch: 1; min-width: 0; text: Page.panel == PanelKind.add-key ? "Press a key..." : "Assign key"; tip: Page.panel == PanelKind.add-key ? "Adds the key that you press" : "Any key or combination"; clicked => { Page.press-key(); } }
+            if Page.panel == PanelKind.choose : Action { horizontal-stretch: 1; min-width: 0; text: "Record macro"; tip: "Several keys, one after another"; clicked => { Page.record(); } }
+        }
+    }
+    if Page.panel == PanelKind.press-key : Listening {
+        y: root.top;
+        width: root.width;
+        title: "Press a key";
+        text: "Or a combination, such as Ctrl+C.";
+        done: "Cancel";
+        clicked => { Page.cancel(); }
+    }
+    if Page.panel == PanelKind.record : Listening {
+        y: root.top;
+        width: root.width;
+        records: true;
+        low: root.low;
+        title: Page.heard-count == 0 ? (Page.hears-buttons ? "Recording: press keys or mouse buttons" : "Recording: press keys")
+            : Page.heard-count == 1 ? "Recording: 1 key" : "Recording: " + Page.heard-count + " keys";
+        text: "To stop, click Stop or hold Esc.";
+        done: "Stop";
+        strong: true;
+        clicked => { Page.stop(); }
+    }
+    if Page.panel == PanelKind.pointer : Under {
+        y: root.top;
+        width: root.width;
+        height: root.height - self.y;
+        spacing: 20px;
+        if Page.rates.length > 0 : VerticalLayout {
+            spacing: 6px;
+            // Otherwise it is the title.
+            if Page.is-dpi || Page.sets-rate : HorizontalLayout {
+                Heading { horizontal-stretch: 1; text: Page.is-dpi ? "Polling rate" : ""; }
+                if Page.sets-rate : Action { quiet: true; text: "Reset to default"; label: "Reset polling rate to default"; clicked => { Page.own-rate(); Focus.back = "rates"; } }
+            }
+            Words { color: Theme.dim; font-size: Theme.hint; text: "Higher is smoother and uses more battery."; }
+            Values { lines: Page.rates; takes-focus: true; returns: "rates"; chosen(i) => { Page.choose-rate(i); } }
+        }
+        if Page.dpi-steps.length > 0 : VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                Heading { horizontal-stretch: 1; text: "DPI steps"; }
+                if Page.sets-dpi : Action { quiet: true; text: "Reset to default"; label: "Reset DPI steps to default"; clicked => { Page.own-dpi(); Focus.back = "dpi-steps"; } }
+            }
+            Rectangle {
+                height: steps.pitch * Page.dpi-steps.length;
+                steps := Choices {
+                    x: -14px;
+                    width: parent.width + 28px;
+                    lines: Page.dpi-steps;
+                    takes-focus: Page.rates.length == 0;
+                    returns: "dpi-steps";
+                    chosen(i) => { Page.use-step(i); }
+                    removed(i) => { Page.remove-step(i); }
+                }
+            }
+            if Page.can-add-step : HorizontalLayout {
+                alignment: start;
+                Action {
+                    text: "Add step"; tip: "For DPI up, DPI down and Next DPI";
+                    clicked => {
+                        Page.add-step();
+                        // The new line pushes this button away.
+                        Focus.back = "dpi-steps";
+                    }
+                }
+            }
+        }
+        if Page.precision >= 0 : VerticalLayout {
+            spacing: 6px;
+            Heading { text: "Precision mode"; }
+            HorizontalLayout {
+                Text { horizontal-stretch: 1; text: "While held"; font-size: Theme.body-text; color: Theme.dim; vertical-alignment: center; wrap: word-wrap; }
+                Stepper { label: "Precision mode"; unit: "DPI"; room: 92px; value: Page.precision; kind: NumberKind.precision; }
+            }
+        }
+    }
+    if Page.panel == PanelKind.lights : Under {
+        y: root.top;
+        width: root.width;
+        height: root.height - self.y;
+        spacing: 24px;
+        if Page.hue.place >= 0 : VerticalLayout {
+            spacing: 8px;
+            Slide {
+                kind: SlideKind.hue;
+                label: "Color";
+                value: Page.hue;
+                is-strip: true;
+                strip: @linear-gradient(90deg, #f00 0%, #ff0 16.7%, #0f0 33.3%, #0ff 50%, #00f 66.7%, #f0f 83.3%, #f00 100%);
+                init => { self.focus(); }
+            }
+            Slide {
+                kind: SlideKind.strength;
+                label: "Saturation";
+                value: Page.strength;
+                is-strip: true;
+                strip: @linear-gradient(90deg, #fff 0%, hsv(Page.hue.place * 360, 1, 1) 100%);
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Text { text: "Hex"; font-size: Theme.body-text; color: Theme.dim; vertical-alignment: center; horizontal-stretch: 0; }
+                Field { label: "Hex code of the color"; text: Page.color-code; edited(text) => { Page.typing-color(text); } }
+            }
+        }
+    }
+    if Page.panel == PanelKind.timing : Under {
+        y: root.top;
+        width: root.width;
+        height: root.height - self.y;
+        spacing: 20px;
+        if Page.duration.place >= 0 : VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                Heading { horizontal-stretch: 1; text: "Duration"; }
+                Text { text: Page.duration.words; font-size: Theme.body-text; color: Theme.dim; vertical-alignment: center; accessible-role: none; }
+            }
+            Slide { kind: SlideKind.duration; label: "Duration"; value: Page.duration; init => { self.focus(); } }
+            Words { text: "Everything gets faster or slower together."; font-size: Theme.hint; color: Theme.dim; }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Action { text: "Even timing"; tip: "The same wait before each key"; clicked => { Page.even-out(); } }
+        }
+        if Page.pause >= 0 : HorizontalLayout {
+            spacing: 12px;
+            Text { horizontal-stretch: 1; text: "Pause between"; font-size: Theme.body-text; color: Theme.ink; vertical-alignment: center; }
+            Stepper { label: "pause between rounds"; unit: "ms"; value: Page.pause; kind: NumberKind.pause; }
+        }
+    }
+    if Page.panel == PanelKind.add-program : VerticalLayout {
+        x: root.side;
+        y: root.list-top;
+        width: root.width - 2 * self.x;
+        height: root.height - self.y - root.foot;
+        spacing: 8px;
+        Search {
+            vertical-stretch: 0;
+            label: "Search apps";
+            text <=> Page.search;
+            edited(text) => { Page.find(text); }
+            accepted => { if (Page.programs.length > 0) { Page.add-program(0); } }
+        }
+        if Page.only-by-hand != "" : Words { vertical-stretch: 0; text: Page.only-by-hand; font-size: Theme.small; color: Theme.dim; }
+        Rectangle {
+            vertical-stretch: 1;
+            Choices {
+                lines: Page.programs;
+                verb: "Add";
+                takes-focus: Page.search == "";
+                chosen(i) => { Page.add-program(i); }
+            }
+            if Page.programs.length == 0 : VerticalLayout {
+                alignment: start;
+                padding: 12px;
+                Words { text: Page.no-programs; color: Theme.dim; }
+            }
+        }
+    }
+    // While buttons are looked for, the keyboard is here and in no field that the person has not
+    // chosen: buttons of the mouse that send a key would write there.
+    if Page.panel == PanelKind.describe : finding := FocusScope {
+        x: Theme.inset;
+        y: root.top - 4px;
+        width: root.width - 2 * Theme.inset;
+        height: root.height - self.y - 16px;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        function come-back() { if (Page.finds != Finds.nothing) { self.focus(); } }
+        property <bool> wanted: Focus.back == "finding";
+        changed wanted => {
+            if (self.wanted) {
+                self.come-back();
+                Focus.back = "";
+            }
+        }
+        init => { self.come-back(); }
+        key-pressed(event) => {
+            if (Page.finds == Finds.nothing || event.text == Key.Escape || event.text == Key.Tab || event.text == Key.Backtab
+                || event.text == Key.Shift || event.text == Key.ShiftR || event.text == Key.Control || event.text == Key.ControlR
+                || event.text == Key.Alt || event.text == Key.AltGr || event.text == Key.Meta || event.text == Key.MetaR) {
+                return reject;
+            }
+            if (!event.repeat) { Page.heard-key(); }
+            accept
+        }
+        VerticalLayout {
+            spacing: 10px;
+            Named {
+                vertical-stretch: 0;
+                title: "Mouse";
+                label: "Name of the mouse";
+                text: Page.mouse-name;
+                edited(text) => { Page.typing-mouse-name(text); }
+                accepted => { finding.come-back(); }
+                init => { if (Page.finds == Finds.nothing) { self.take-focus(); } }
+            }
+            if Page.finds != Finds.nothing : VerticalLayout {
+                vertical-stretch: 0;
+                spacing: 4px;
+                Text {
+                    text: Page.finds == Finds.left ? "Press the left mouse button" : "Now press the other buttons";
+                    font-size: Theme.heading;
+                    font-weight: 700;
+                    color: Theme.ink;
+                    wrap: word-wrap;
+                    accessible-live-region: polite;
+                }
+                if Page.finds == Finds.others : Words {
+                    text: "Buttons that do not appear cannot be changed.";
+                    font-size: Theme.small;
+                    color: Theme.dim;
+                }
+            }
+            if Page.finds == Finds.nothing : HorizontalLayout {
+                vertical-stretch: 0;
+                alignment: start;
+                Action {
+                    text: "Find buttons";
+                    clicked => {
+                        Page.find-more();
+                        finding.come-back();
+                    }
+                }
+            }
+            if Page.selected >= 0 : Named {
+                vertical-stretch: 0;
+                title: "Button";
+                label: "Name of the button";
+                text: Page.button-name;
+                edited(text) => { Page.typing-button-name(text); }
+                accepted => { finding.come-back(); }
+            }
+            if Page.selected >= 0 : Choices {
+                vertical-stretch: 1;
+                min-height: 40px;
+                lines: Page.names;
+                follows: true;
+                one-stop: true;
+                chosen(i) => { Page.choose-name(i); }
+            }
+            if Page.selected < 0 : Rectangle { vertical-stretch: 1; min-height: 0px; }
+            // Not while something is only begun.
+            if Page.has-layout && Page.finds == Finds.nothing : Layout { vertical-stretch: 0; }
+            HorizontalLayout {
+                vertical-stretch: 0;
+                spacing: 12px;
+                Words { horizontal-stretch: 1; text: "Drag the markers into place."; font-size: Theme.small; color: Theme.dim; vertical-alignment: center; }
+                Action { text: "Done"; strong: Page.question == Question.nothing; clicked => { Page.done-describing(); } }
+            }
+        }
+    }
+    if Page.panel == PanelKind.logs : Logs {
+        x: root.side;
+        y: root.list-top;
+        width: root.width - 2 * self.x;
+        height: root.height - self.y - root.foot;
+    }
+    if Page.panel == PanelKind.share : Under {
+        y: root.top;
+        width: root.width;
+        height: root.height - self.y;
+        spacing: 12px;
+        Words { text: Page.share-how; }
+        Named {
+            title: "Folder";
+            label: "Folder for the file";
+            text: Page.share-folder;
+            edited(text) => { Page.typing-folder(text); }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Action {
+                text: "Save file";
+                strong: true;
+                clicked => { Page.save-shared(); }
+                init => { self.take-focus(); }
+            }
+        }
+        if Page.share-saved != "" : Words {
+            text: Page.share-failed ? Page.share-saved : "Saved as " + Page.share-saved;
+            color: Page.share-failed ? Theme.fault : Theme.ink;
+            accessible-live-region: polite;
+        }
+        // All of it can be read before it goes anywhere.
+        Rectangle {
+            background: Theme.up;
+            border-radius: Theme.rounded;
+            VerticalLayout {
+                padding: 14px;
+                Text {
+                    text: Page.share-text;
+                    font-size: Theme.small;
+                    color: Theme.ink;
+                    wrap: char-wrap;
+                }
+            }
+        }
+    }
+}

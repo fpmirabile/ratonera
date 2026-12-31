@@ -1,0 +1,1061 @@
+import { Theme, Focus, Shapes, Tip, TipSide } from "theme.slint";
+import { Charge, Choice, Slider, SlideKind, NumberKind, Page, Question } from "page.slint";
+
+// The colour of the words with that of the ground around it: visible on everything.
+export component Ring inherits Rectangle {
+    in property <length> gap: 2px;
+    // Of what it goes around.
+    in property <length> corner: 12px;
+    property <length> out: gap + 3px;
+    Rectangle {
+        x: -root.out;
+        y: -root.out;
+        width: root.width + 2 * root.out;
+        height: root.height + 2 * root.out;
+        border-width: 1px;
+        border-color: Theme.ground;
+        border-radius: max(0px, root.corner + root.out);
+        Rectangle {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            border-width: 2px;
+            border-color: Theme.ink;
+            border-radius: max(0px, root.corner + root.out - 1px);
+        }
+    }
+}
+
+export component Icon inherits Path {
+    in property <color> ink: Theme.dim;
+    width: 20px;
+    height: 20px;
+    viewbox-width: 20;
+    viewbox-height: 20;
+    stroke: root.ink;
+    stroke-width: 2px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+}
+
+// Anything that can be pressed, with the pointer or the keyboard.
+export component Press inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <length> ring-gap: 2px;
+    // Tab stops here.
+    in property <bool> tab-stop: true;
+    // See `Tip`. It never says the same as the label.
+    in property <string> tip;
+    // All of its name where it is cut, for the eyes only: a screen reader has it anyway.
+    in property <string> whole;
+    property <string> says: root.tip != "" ? root.tip : root.whole;
+    in property <TipSide> tip-side;
+    // Down to here belongs to it.
+    in property <length> tip-height: self.height;
+    // Whoever has clicked knows.
+    property <bool> used;
+    // The label at the press. A list can get other lines before the hand lets go.
+    property <string> pressed;
+    property <bool> asks: root.says != "" && !root.used && (touch.has-hover || (keys.has-focus && Focus.visible));
+    property <int> asked;
+    function ask() {
+        root.asked = Tip.ask(root.says, root.absolute-position, root.width, root.tip-height, root.tip-side, !touch.has-hover);
+    }
+    changed asks => {
+        if (root.asks) { root.ask(); } else { Tip.end(root.asked); }
+    }
+    // A key has moved it.
+    public function has-moved() { if (root.asks) { root.ask(); } }
+    // It takes the keyboard when `Focus.back` has this name.
+    in property <string> returns;
+    property <bool> wanted: root.returns != "" && Focus.back == root.returns;
+    function come-back() {
+        if (root.wanted) {
+            keys.focus();
+            Focus.back = "";
+        }
+    }
+    changed wanted => { root.come-back(); }
+    // It may appear only then.
+    init => { root.come-back(); }
+    out property <bool> hover: touch.has-hover && enabled;
+    out property <bool> down: touch.pressed && enabled;
+    out property <bool> has-focus: keys.has-focus;
+    callback clicked();
+    // What else a key does here.
+    callback key(KeyEvent) -> EventResult;
+    key(event) => { reject }
+    public function take-focus() { keys.focus(); }
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-description: root.tip;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    forward-focus: keys;
+
+    keys := FocusScope {
+        // With the ring: this much is moved into sight when the keyboard comes here.
+        property <length> ring: root.ring-gap + 3px;
+        x: -self.ring;
+        y: -self.ring;
+        width: root.width + 2 * self.ring;
+        height: root.height + 2 * self.ring;
+        enabled: root.enabled;
+        focus-on-click: false;
+        focus-on-tab-navigation: root.tab-stop;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                if (!event.repeat) { root.clicked(); }
+                return accept;
+            }
+            root.key(event)
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                Focus.visible = false;
+                root.used = true;
+                root.pressed = root.label;
+            }
+        }
+        changed has-hover => { if (!self.has-hover) { root.used = false; } }
+        clicked => { if (root.pressed == root.label) { root.clicked(); } }
+    }
+
+    @children
+
+    if keys.has-focus && Focus.visible : Ring { gap: root.ring-gap; corner: root.border-radius; }
+}
+
+// Something that is only there to read, with more to say about it.
+export component Told inherits Rectangle {
+    in property <string> tip;
+    in property <TipSide> tip-side;
+    property <bool> asks: root.tip != "" && touch.has-hover;
+    property <int> asked;
+    changed asks => {
+        if (root.asks) {
+            root.asked = Tip.ask(root.tip, root.absolute-position, root.width, root.height, root.tip-side, false);
+        } else {
+            Tip.end(root.asked);
+        }
+    }
+    touch := TouchArea { }
+    @children
+}
+
+// What lies over the page for a moment. Its edge parts it from a card of the same colour.
+export component Floating inherits Rectangle {
+    border-width: 1px;
+    border-color: Theme.line;
+}
+
+// A plain button. Its words have the colour of what can be used, however quiet it is: those of a hint
+// are dim.
+export component Action inherits Press {
+    in property <string> text;
+    // The one that most people want here.
+    in property <bool> strong;
+    // One that few people look for.
+    in property <bool> quiet;
+    // Before the text.
+    in property <string> icon;
+    property <length> before: root.icon == "" ? 0px : 24px;
+    label: text;
+    whole: words.preferred-width > words.width ? root.text : "";
+    height: Theme.control;
+    min-width: words.preferred-width + 36px + root.before;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    opacity: root.enabled ? 1 : 0.5;
+    background: root.strong ? (root.down || root.hover ? Theme.accent.mix(Theme.ink, 0.85) : Theme.accent)
+        : root.down || root.hover ? Theme.higher : root.quiet ? transparent : Theme.up;
+    if root.icon != "" : Icon { x: words.x - root.before; width: 18px; height: 18px; commands: root.icon; ink: words.color; }
+    words := Text {
+        x: (root.width - self.width + root.before) / 2;
+        width: min(self.preferred-width, max(0px, root.width - 36px - root.before));
+        text: root.text;
+        overflow: elide;
+        font-size: Theme.body-text;
+        font-weight: root.quiet ? 400 : 700;
+        color: root.strong ? Theme.on-accent : Theme.ink;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
+// A button for what no click here can bring back. It asks in its own place first.
+export component Asking inherits HorizontalLayout {
+    in property <Question> question;
+    // Which one of several it is about.
+    in property <int> of;
+    in property <bool> quiet;
+    in property <string> tip;
+    // What is beside it makes room for the two buttons then.
+    out property <bool> asks: Page.question == root.question && Page.asked == root.of;
+    in property <string> text;
+    in property <string> label: root.text;
+    // With the name of the thing.
+    in property <string> sure;
+    // What goes with it, for a screen reader: the others see it beside the button.
+    in property <string> about;
+    // See `Press`.
+    in property <string> returns;
+    callback confirmed();
+    spacing: 8px;
+    alignment: start;
+    if !root.asks : Action {
+        text: root.text;
+        label: root.label;
+        tip: root.tip;
+        quiet: root.quiet;
+        accessible-description: root.about == "" ? root.tip : root.about;
+        returns: root.returns;
+        clicked => { Page.ask(root.question, root.of); }
+    }
+    if root.asks : Action {
+        max-width: self.min-width;
+        text: root.sure;
+        accessible-description: root.about;
+        strong: true;
+        clicked => { root.confirmed(); }
+    }
+    if root.asks : Action {
+        text: "Cancel";
+        // Not the other one: the key that has asked may still be down.
+        init => { self.take-focus(); }
+        clicked => {
+            Page.do-not-ask();
+            Focus.back = root.returns;
+        }
+        key(event) => {
+            if (event.text == Key.Escape) {
+                self.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+// A round button with a picture that everybody knows. Its name is also its tooltip.
+export component IconButton inherits Press {
+    in property <string> icon;
+    in property <color> plain: transparent;
+    in property <color> over: Theme.up;
+    in property <color> ink: Theme.dim;
+    tip: root.label;
+    accessible-description: "";
+    width: Theme.control;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: self.down || self.hover ? root.over : root.plain;
+    Icon { commands: root.icon; ink: root.hover ? Theme.ink : root.ink; }
+}
+
+// One line of a list.
+component Row inherits Press {
+    in property <string> text;
+    in property <string> hint;
+    in property <bool> now;
+    // The hint is under the name.
+    in property <bool> stacked;
+    label: text;
+    whole: name.preferred-width > name.width ? root.text : "";
+    accessible-description: root.hint;
+    accessible-item-selected: now;
+    accessible-item-selectable: true;
+    height: 40px;
+    ring-gap: -3px;
+    border-radius: Theme.rounded;
+    background: root.now ? Theme.accent : root.down || root.hover ? Theme.up : transparent;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            name := Text {
+                text: root.text;
+                font-size: Theme.body-text;
+                font-weight: root.now ? 700 : 400;
+                color: root.now ? Theme.on-accent : Theme.ink;
+                overflow: elide;
+                accessible-role: none;
+            }
+            if root.stacked && root.hint != "" : Text {
+                text: root.hint;
+                font-size: Theme.small;
+                color: root.now ? Theme.on-accent : Theme.dim;
+                overflow: elide;
+                accessible-role: none;
+            }
+        }
+        if !root.stacked && root.hint != "" : Text {
+            text: root.hint;
+            font-size: Theme.hint;
+            color: root.now ? Theme.on-accent : Theme.dim;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+        if root.now : VerticalLayout {
+            horizontal-stretch: 0;
+            alignment: center;
+            Icon { commands: Shapes.check; ink: Theme.on-accent; width: 18px; height: 18px; }
+        }
+    }
+}
+
+// Only the thing itself. What is around it takes the click.
+component Knob inherits Rectangle {
+    in property <bool> on;
+    in property <bool> hover;
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+    background: root.on ? Theme.accent : root.hover ? Theme.higher : Theme.up;
+    Rectangle {
+        x: root.on ? 21px : 3px;
+        y: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: root.on ? white : Theme.dim;
+        animate x { duration: 120ms; easing: ease-out; }
+    }
+}
+
+// On or off: its place says it, and not the colour alone.
+export component Switch inherits Press {
+    in property <string> text;
+    in property <bool> on;
+    in property <bool> strong;
+    label: text;
+    accessible-role: AccessibleRole.switch;
+    accessible-checkable: true;
+    accessible-checked: on;
+    height: Theme.line-height;
+    ring-gap: -1px;
+    border-radius: Theme.rounded;
+    HorizontalLayout {
+        spacing: 16px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            font-size: root.strong ? Theme.heading : Theme.body-text;
+            font-weight: root.strong ? 700 : 400;
+            color: Theme.ink;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: AccessibleRole.none;
+        }
+        VerticalLayout {
+            horizontal-stretch: 0;
+            alignment: center;
+            Knob { on: root.on; hover: root.hover; }
+        }
+    }
+}
+
+// Says where one is in something that is higher than its place. It goes into the content.
+component ScrollMark inherits Rectangle {
+    in property <length> content-y;
+    in property <length> content-height;
+    in property <length> shown;
+    property <float> part: root.shown / root.content-height;
+    y: root.content-y * -1 * (1 + root.part);
+    width: 4px;
+    height: root.shown * root.part;
+    background: Theme.line;
+    border-radius: 2px;
+}
+
+// What may be higher than its place. It moves with the wheel, and Slint moves it to whatever gets
+// the keyboard.
+export component Scroll inherits Flickable {
+    in property <length> needs;
+    property <length> end: root.height - root.content-height;
+    content-width: self.width;
+    content-height: max(self.height, root.needs);
+    interactive: self.content-height > self.height;
+    // It would wait with each click, and take what is dragged.
+    mouse-drag-pan-enabled: false;
+    // Less to show, or more room for it.
+    changed end => { root.content-y = max(root.content-y, root.end); }
+    // What gets the keyboard while the page is laid out would pull at it, although all is in sight.
+    changed content-y => { if (!root.interactive && root.content-y != 0px) { root.content-y = 0px; } }
+    if root.interactive : ScrollMark {
+        x: root.width - 5px;
+        content-y: root.content-y;
+        content-height: root.content-height;
+        shown: root.height;
+    }
+}
+
+// Text that is typed in or only marked to be copied.
+export component Input inherits TextInput {
+    color: Theme.ink;
+    selection-background-color: Theme.accent;
+    selection-foreground-color: Theme.on-accent;
+}
+
+// It stays as wide when its word is another one.
+export component CopyButton inherits Action {
+    // For a screen reader, after the word.
+    in property <string> what;
+    in-out property <bool> copied;
+    callback copy();
+    width: 88px;
+    text: root.copied ? "Copied" : "Copy";
+    label: self.text + root.what;
+    clicked => {
+        root.copy();
+        root.copied = true;
+    }
+}
+
+export component ViewLogs inherits Action {
+    text: "View logs";
+    returns: "logs";
+    clicked => { Page.show-logs(); }
+}
+
+// A command for a terminal, or another line that nobody has to type.
+export component Command inherits VerticalLayout {
+    in property <string> text;
+    // For a screen reader.
+    in property <string> what: "Command for a terminal";
+    in property <string> copy-what;
+    // Only where there are several.
+    in property <string> title;
+    changed text => { button.copied = false; }
+    spacing: 8px;
+    if root.title != "" : Text { text: root.title; font-size: Theme.body-text; font-weight: 700; color: Theme.ink; }
+    HorizontalLayout {
+        spacing: 8px;
+        Rectangle {
+            horizontal-stretch: 1;
+            background: Theme.up;
+            border-radius: Theme.rounded;
+            VerticalLayout {
+                padding: 10px;
+                padding-left: 14px;
+                padding-right: 14px;
+                alignment: center;
+                input := Input {
+                    text: root.text;
+                    read-only: true;
+                    single-line: false;
+                    wrap: char-wrap;
+                    accessible-label: root.what;
+                    font-size: Theme.hint;
+                }
+            }
+            if input.has-focus && Focus.visible : Ring { gap: -1px; corner: parent.border-radius; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 0;
+            alignment: start;
+            button := CopyButton {
+                what: root.copy-what;
+                copy => {
+                    input.select-all();
+                    input.copy();
+                }
+            }
+        }
+    }
+}
+
+// A list that moves with the keyboard.
+export component Choices inherits Flickable {
+    in property <[Choice]> lines;
+    // Said before the name, such as "Add".
+    in property <string> verb;
+    // The first one gets the keyboard when the list appears.
+    in property <bool> takes-focus;
+    // The line in use takes the keyboard when `Focus.back` has this name.
+    in property <string> returns;
+    callback chosen(int);
+    callback removed(int);
+    // The line in use comes into sight whenever it is another one.
+    in property <bool> follows;
+    // Tab stops once, at the line in use, and the arrow keys go through the others.
+    in property <bool> one-stop;
+    // The hints are under the names.
+    in property <bool> stacked;
+    // Of one line, for whoever makes room for some of them.
+    in property <length> pitch: root.stacked ? 50px : 42px;
+    property <int> stop;
+    function go-to(i: int) {
+        root.stop = i.clamp(0, root.lines.length - 1);
+        root.next = root.stop;
+    }
+    function show(i: int) {
+        root.stop = i;
+        if (root.follows) { root.content-y = root.content-y.clamp(root.height - (i + 1) * root.pitch, i * -1 * root.pitch); }
+    }
+    // The line that gets the keyboard when the one that has it goes away.
+    property <int> next: -1;
+    content-height: root.lines.length * root.pitch - 2px;
+    content-width: self.width;
+    interactive: self.content-height > self.height;
+    mouse-drag-pan-enabled: false;
+    for line[i] in root.lines : Rectangle {
+        y: i * root.pitch;
+        x: 0;
+        width: root.interactive ? root.width - Theme.scroll-mark : root.width;
+        height: root.pitch - 2px;
+        property <bool> now: line.now;
+        changed now => { if (self.now) { root.show(i); } }
+        init => { if (line.now) { root.show(i); } }
+        row := Row {
+            property <bool> wanted: root.next == i;
+            changed wanted => {
+                if (wanted) {
+                    self.take-focus();
+                    root.next = -1;
+                }
+            }
+            x: 0;
+            height: parent.height;
+            tab-stop: !root.one-stop || i == min(root.stop, root.lines.length - 1);
+            key(event) => {
+                if (root.one-stop && event.text == Key.DownArrow) {
+                    root.go-to(i + 1);
+                    return accept;
+                }
+                if (root.one-stop && event.text == Key.UpArrow) {
+                    root.go-to(i - 1);
+                    return accept;
+                }
+                reject
+            }
+            width: line.removable ? parent.width - 40px : parent.width;
+            text: line.name;
+            hint: line.hint;
+            stacked: root.stacked;
+            label: root.verb == "" ? line.name : root.verb + " " + line.name;
+            now: line.now;
+            returns: line.now ? root.returns : "";
+            clicked => {
+                // What is added leaves this list.
+                if (root.verb != "" && i == root.lines.length - 1) { root.next = i - 1; }
+                root.chosen(i);
+            }
+            init => { if (i == 0 && root.takes-focus) { self.take-focus(); } }
+        }
+        if line.removable : IconButton {
+            x: parent.width - self.width;
+            ring-gap: -3px;
+            icon: Shapes.close;
+            label: "Remove " + line.name;
+            clicked => {
+                root.next = i - 1;
+                root.removed(i);
+            }
+        }
+    }
+    if root.interactive : ScrollMark {
+        x: root.width - 5px;
+        content-y: root.content-y;
+        content-height: root.content-height;
+        shown: root.height;
+    }
+}
+
+export component Search inherits Rectangle {
+    // Also what is there as long as nothing is typed.
+    in property <string> label;
+    in-out property <string> text <=> input.text;
+    callback edited(string);
+    callback accepted();
+    height: Theme.control;
+    border-radius: self.height / 2;
+    background: Theme.up;
+    forward-focus: input;
+    // The whole box takes the click.
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    Icon { x: 14px; width: 18px; height: 18px; commands: Shapes.find; }
+    Rectangle {
+        x: 42px;
+        width: root.width - 58px;
+        clip: true;
+        if input.text == "" : Text {
+            x: 0;
+            text: root.label;
+            font-size: Theme.body-text;
+            color: Theme.dim;
+            accessible-role: none;
+        }
+        input := Input {
+            accessible-label: root.label;
+            font-size: Theme.body-text;
+            vertical-alignment: center;
+            single-line: true;
+            edited => { root.edited(self.text); }
+            accepted => { root.accepted(); }
+        }
+    }
+    if input.has-focus : Ring { gap: -1px; corner: root.border-radius; }
+}
+
+// Text that a person writes. It counts when they press Enter or go on to something else, and not
+// with Esc.
+export component Field inherits Rectangle {
+    in property <string> label;
+    in property <string> text;
+    in property <bool> centred;
+    // Before the text and after it.
+    in property <length> margin: root.centred ? 4px : 14px;
+    in property <length> size: Theme.body-text;
+    in property <bool> strong;
+    in property <color> plain: Theme.up;
+    in property <color> over: Theme.higher;
+    // All of the text, for a field that is as wide.
+    out property <length> needs: input.preferred-width + 2 * root.margin;
+    callback edited(string);
+    // With Enter.
+    callback accepted();
+    callback key(KeyEvent) -> EventResult;
+    key(event) => { reject }
+    property <bool> is-typing: Page.is-typing;
+    height: Theme.control;
+    border-radius: 12px;
+    background: touch.has-hover && !input.has-focus ? root.over : root.plain;
+    forward-focus: input;
+    // What was refused does not stay, and what comes from elsewhere does not disturb the typing.
+    function show() { if (!Page.is-typing) { input.text = root.text; } }
+    changed text => { root.show(); }
+    changed is-typing => { root.show(); }
+    // All of a name that is cut, as `Press.whole`.
+    property <bool> is-cut: input.preferred-width > space.width + 1px && !input.has-focus;
+    property <bool> asks: root.is-cut && touch.has-hover;
+    property <int> asked;
+    changed asks => {
+        if (root.asks) {
+            root.asked = Tip.ask(root.text, root.absolute-position, root.width, root.height, TipSide.below, false);
+        } else {
+            Tip.end(root.asked);
+        }
+    }
+    // Around the text, so that it has the pointer over that too.
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+        space := Rectangle {
+            x: root.margin;
+            width: root.width - 2 * self.x;
+            clip: true;
+            input := Input {
+                init => { self.text = root.text; }
+                accessible-label: root.label;
+                font-size: root.size;
+                font-weight: root.strong ? 700 : 400;
+                // What is typed in cannot end in "...", so a text does in its place.
+                color: root.is-cut ? transparent : Theme.ink;
+                horizontal-alignment: root.centred ? center : left;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { root.edited(self.text); }
+                accepted => {
+                    Page.typed();
+                    root.accepted();
+                }
+                key-pressed(event) => {
+                    if (event.text == Key.Escape && Page.is-typing) {
+                        Page.forget-typed();
+                        return accept;
+                    }
+                    root.key(event)
+                }
+                changed has-focus => { if (!self.has-focus) { Page.typed(); } }
+            }
+            if root.is-cut : Text {
+                x: 0;
+                width: 100%;
+                text: root.text;
+                font-size: root.size;
+                font-weight: root.strong ? 700 : 400;
+                color: Theme.ink;
+                overflow: elide;
+                accessible-role: none;
+            }
+        }
+    }
+    if input.has-focus : Ring { gap: -1px; corner: root.border-radius; }
+}
+
+// A number: less, the number itself to type, more.
+export component Stepper inherits Rectangle {
+    in property <string> label;
+    in property <string> unit;
+    in property <int> value;
+    in property <NumberKind> kind;
+    // For the number with its unit.
+    in property <length> room: 72px;
+    height: Theme.control;
+    width: root.room + 2 * Theme.control;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    background: Theme.up;
+    IconButton {
+        x: 0;
+        ring-gap: -3px;
+        icon: Shapes.minus;
+        over: Theme.higher;
+        label: "Less, " + root.label;
+        tip: "";
+        clicked => { Page.nudge(root.kind, false); }
+    }
+    Field {
+        x: Theme.control;
+        width: root.room;
+        plain: transparent;
+        centred: true;
+        label: root.label;
+        text: root.unit == "" ? root.value : root.value + " " + root.unit;
+        edited(text) => { Page.typing-number(root.kind, text); }
+        key(event) => {
+            if (event.text == Key.UpArrow) {
+                Page.nudge(root.kind, true);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                Page.nudge(root.kind, false);
+                return accept;
+            }
+            reject
+        }
+    }
+    IconButton {
+        x: root.width - self.width;
+        ring-gap: -3px;
+        icon: Shapes.plus;
+        over: Theme.higher;
+        label: "More, " + root.label;
+        tip: "";
+        clicked => { Page.nudge(root.kind, true); }
+    }
+}
+
+component Segment inherits Press {
+    in property <Choice> line;
+    // A choice of what is done, and not of what is shown.
+    in property <bool> strong;
+    in property <color> plain;
+    label: line.name;
+    tip: line.hint;
+    accessible-item-selectable: true;
+    accessible-item-selected: line.now;
+    ring-gap: -3px;
+    height: 32px;
+    min-width: words.preferred-width + 28px;
+    horizontal-stretch: 0;
+    border-radius: 10px;
+    background: line.now ? (root.strong ? Theme.accent : Theme.higher) : self.down || self.hover ? (root.plain == transparent ? Theme.up : Theme.higher) : root.plain;
+    words := Text {
+        text: line.name;
+        font-size: Theme.body-text;
+        font-weight: line.now ? 700 : 400;
+        color: line.now ? (root.strong ? Theme.on-accent : Theme.ink) : root.hover ? Theme.ink : Theme.dim;
+        accessible-role: none;
+    }
+}
+
+// Short ones, four in a row.
+export component Values inherits Rectangle {
+    in property <[Choice]> lines;
+    in property <bool> takes-focus;
+    // In a row.
+    in property <int> columns: 4;
+    // The first one takes the keyboard when `Focus.back` has this name.
+    in property <string> returns;
+    callback chosen(int);
+    height: ceil(root.lines.length / root.columns) * 40px - 4px;
+    for line[i] in root.lines : Segment {
+        x: mod(i, root.columns) * (self.width + 4px);
+        y: floor(i / root.columns) * 40px;
+        width: (root.width - (root.columns - 1) * 4px) / root.columns;
+        height: 36px;
+        strong: true;
+        plain: Theme.up;
+        line: line;
+        returns: i == 0 ? root.returns : "";
+        clicked => { root.chosen(i); }
+        init => { if (i == 0 && root.takes-focus) { self.take-focus(); } }
+    }
+}
+
+// One of a few, all in sight.
+export component Segments inherits Rectangle {
+    in property <[Choice]> lines;
+    // Under each other, where there is no room beside each other.
+    in property <bool> upright;
+    in property <bool> strong;
+    in property <color> plain: Theme.card;
+    // The one in use takes the keyboard when `Focus.back` has this name.
+    in property <string> returns;
+    callback chosen(int);
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: Theme.rounded;
+    background: root.plain;
+    if !root.upright : HorizontalLayout {
+        padding: 4px;
+        for line[i] in root.lines : Segment { line: line; strong: root.strong; returns: line.now ? root.returns : ""; clicked => { root.chosen(i); } }
+    }
+    if root.upright : VerticalLayout {
+        padding: 4px;
+        for line[i] in root.lines : Segment { line: line; strong: root.strong; returns: line.now ? root.returns : ""; clicked => { root.chosen(i); } }
+    }
+}
+
+// The round thing on a slider.
+export component Handle inherits Rectangle {
+    in property <bool> hover;
+    width: 24px;
+    height: 24px;
+    border-radius: 12px;
+    border-width: root.hover ? 5px : 4px;
+    border-color: Theme.accent;
+    background: white;
+}
+
+// For anything from 0 to 1. What it is about follows the hand at once; see `View::slide`.
+export component Slide inherits Rectangle {
+    in property <SlideKind> kind;
+    in property <string> label;
+    in property <Slider> value;
+    // Under the handle, instead of a line.
+    in property <brush> strip;
+    in property <bool> is-strip;
+    property <length> way: max(1px, self.width - 24px);
+    property <float> pointed: ((touch.mouse-x - 12px) / root.way).clamp(0, 1);
+    height: 36px;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.value.words != "" ? root.value.words : round(root.value.place * 100) + "%";
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-value-step: 5;
+    accessible-action-increment => { Page.nudge-slider(root.kind, true); }
+    accessible-action-decrement => { Page.nudge-slider(root.kind, false); }
+    forward-focus: keys;
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.RightArrow || event.text == Key.UpArrow) {
+                Page.nudge-slider(root.kind, true);
+                return accept;
+            }
+            if (event.text == Key.LeftArrow || event.text == Key.DownArrow) {
+                Page.nudge-slider(root.kind, false);
+                return accept;
+            }
+            reject
+        }
+    }
+    Rectangle {
+        x: 8px;
+        width: root.way + 8px;
+        height: root.is-strip ? 14px : 8px;
+        border-radius: self.height / 2;
+        background: root.is-strip ? root.strip : Theme.up;
+        // As far as it is.
+        if !root.is-strip : Rectangle {
+            x: 0;
+            width: root.value.place * root.way + 4px;
+            border-radius: 4px;
+            background: Theme.accent;
+        }
+    }
+    Handle { x: root.value.place * root.way; hover: touch.has-hover; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        moved => { if (self.pressed) { Page.slide(root.kind, root.pointed); } }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left || event.kind == PointerEventKind.cancel) {
+                if (event.kind == PointerEventKind.down) {
+                    Focus.visible = false;
+                    Page.slide(root.kind, root.pointed);
+                }
+                if (event.kind == PointerEventKind.up) { Page.slide-to(root.kind, root.pointed); }
+                if (event.kind == PointerEventKind.cancel) { Page.stop-sliding(); }
+            }
+        }
+    }
+    if keys.has-focus && Focus.visible : Ring { gap: -3px; corner: root.height / 2; }
+}
+
+// How full it is, as a picture and in figures.
+export component Battery inherits HorizontalLayout {
+    in property <Charge> charge;
+    in property <color> words: Theme.dim;
+    property <color> ink: root.charge.low ? Theme.fault : root.words;
+    spacing: 5px;
+    if root.charge.charging : VerticalLayout {
+        alignment: center;
+        Path {
+            width: 7px;
+            height: 11px;
+            viewbox-width: 7;
+            viewbox-height: 11;
+            commands: "M 4.5 0 L 0 6.2 H 3 L 2.4 11 L 7 4.6 H 4 Z";
+            fill: root.ink;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 23px;
+            height: 11px;
+            Rectangle {
+                x: 0;
+                width: 20px;
+                border-width: 1px;
+                border-color: root.ink;
+                border-radius: 3px;
+                Rectangle {
+                    x: 2px;
+                    y: 2px;
+                    width: max(1px, root.charge.part * 16px);
+                    height: 7px;
+                    border-radius: 1px;
+                    background: root.charge.low ? Theme.fault : Theme.accent;
+                }
+            }
+            Rectangle { x: 21px; width: 2px; height: 5px; border-radius: 1px; background: root.ink; }
+        }
+    }
+    Text {
+        text: root.charge.short;
+        font-size: Theme.small;
+        font-weight: root.charge.low ? 700 : 400;
+        color: root.ink;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
+// An arch with a flat floor: the hole of a mouse. It is the shape of Ratonera, and only its sign, the
+// profiles and the place of the mouse have it.
+export component Arch inherits Rectangle {
+    in property <length> floor: 4px;
+    border-top-left-radius: min(self.width / 2, self.height);
+    border-top-right-radius: min(self.width / 2, self.height);
+    border-bottom-left-radius: root.floor;
+    border-bottom-right-radius: root.floor;
+}
+
+export component Heading inherits Text {
+    font-size: Theme.heading;
+    font-weight: 700;
+    color: Theme.ink;
+    vertical-alignment: center;
+}
+
+// What belongs together lies on one.
+export component Sheet inherits Rectangle {
+    background: Theme.card;
+    border-radius: Theme.round;
+}
+
+// One with lines that belong together.
+export component Block inherits Sheet {
+    in property <length> spacing: 4px;
+    VerticalLayout {
+        padding-left: Theme.inset;
+        padding-right: Theme.inset;
+        padding-top: Theme.gap;
+        padding-bottom: Theme.gap;
+        spacing: root.spacing;
+        @children
+    }
+}
+
+// A page of cards, without a drawing beside them: a little above the middle of its place, which goes
+// down to the edge of the window. The mark of the scrolling is beside the cards.
+export component Cards inherits Rectangle {
+    // Below the last one.
+    in property <length> foot;
+    Scroll {
+        x: -12px;
+        y: 0;
+        width: root.width + 24px;
+        height: root.height;
+        needs: all.preferred-height + root.foot;
+        all := VerticalLayout {
+            x: 12px;
+            y: max(0px, (root.height - root.foot - self.preferred-height) * 0.4);
+            width: root.width;
+            height: self.preferred-height;
+            spacing: Theme.gap;
+            @children
+        }
+    }
+}
+
+// The name of a thing, which is changed where it stands.
+export component Name inherits Field {
+    margin: 10px;
+    size: Theme.heading;
+    strong: true;
+    plain: transparent;
+    over: Theme.up;
+}
+
+// A small thing that a click takes away.
+export component Chip inherits Rectangle {
+    in property <string> name;
+    in property <string> remove: "Remove " + root.name;
+    callback removed();
+    height: Theme.control;
+    min-width: 72px;
+    preferred-width: words.preferred-width + 54px;
+    border-radius: self.height / 2;
+    background: Theme.up;
+    Told {
+        x: 16px;
+        width: root.width - 54px;
+        height: 100%;
+        tip: words.preferred-width > words.width ? root.name : "";
+        words := Text {
+            width: 100%;
+            height: 100%;
+            text: root.name;
+            font-size: Theme.body-text;
+            color: Theme.ink;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    IconButton {
+        x: root.width - self.width;
+        ring-gap: -3px;
+        icon: Shapes.close;
+        over: Theme.higher;
+        label: root.remove;
+        clicked => { root.removed(); }
+    }
+}
+
+export component Words inherits Text {
+    font-size: Theme.body-text;
+    color: Theme.ink;
+    wrap: word-wrap;
+}

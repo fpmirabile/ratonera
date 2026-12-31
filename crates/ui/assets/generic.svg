@@ -1,0 +1,11 @@
+<!-- Any mouse with two buttons and a wheel, seen from above. Drawn for Ratonera after no real one. The
+     numbers are the codes that Linux has for the buttons. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 900" fill="none" stroke="#000" stroke-width="3">
+  <path id="body" d="M 300 48 C 398 48 462 82 482 166 C 498 236 498 320 502 408 C 506 494 522 552 520 634 C 516 772 428 858 300 858 C 172 858 84 772 80 634 C 78 552 94 494 98 408 C 102 320 102 236 118 166 C 138 82 202 48 300 48 Z"/>
+  <path id="button-linux:272" d="M 290 62 L 290 98 C 276 103 268 114 268 130 L 268 226 C 268 242 276 253 290 258 L 290 372 C 226 372 168 378 114 396 C 116 318 118 240 132 172 C 150 98 204 64 290 62 Z"/>
+  <path id="button-linux:273" d="M 310 62 L 310 98 C 324 103 332 114 332 130 L 332 226 C 332 242 324 253 310 258 L 310 372 C 374 372 432 378 486 396 C 484 318 482 240 468 172 C 450 98 396 64 310 62 Z"/>
+  <path id="button-linux:274" d="M 278 130 C 278 116 287 107 300 107 C 313 107 322 116 322 130 L 322 226 C 322 240 313 249 300 249 C 287 249 278 240 278 226 Z"/>
+  <path id="detail-tread" d="M 280 126 H 320 M 280 142 H 320 M 280 158 H 320 M 280 174 H 320 M 280 190 H 320 M 280 206 H 320 M 280 222 H 320"/>
+  <path id="detail-palm" d="M 112 420 C 172 398 232 392 300 392 C 368 392 428 398 488 420"/>
+  <path id="detail-tail" d="M 170 780 C 206 812 250 826 300 826 C 350 826 394 812 430 780"/>
+</svg>

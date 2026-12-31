@@ -1,0 +1,41 @@
+[package]
+name = "ratonera-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Runs every connected mouse"
+
+[[bin]]
+name = "ratonerad"
+path = "src/main.rs"
+
+[features]
+# The program that is installed has it. Without it, only simulated mice can be opened.
+real-mice = ["ratonera-model/real-mice"]
+
+[dependencies]
+ratonera-model.workspace = true
+ratonera-engine.workspace = true
+ratonera-input.workspace = true
+ratonera-proto.workspace = true
+ratonera-sim.workspace = true
+ratonera-ipc.workspace = true
+toml.workspace = true
+serde.workspace = true
+# The desktop is reached over D-Bus. "net", "signal" and "process" need nothing that is not there
+# already.
+zbus.workspace = true
+tokio = { workspace = true, features = ["net", "signal", "process"] }
+rustix.workspace = true
+
+[dev-dependencies]
+ratonera-fakes.workspace = true
+proptest.workspace = true
+# For the processes in tests: a simulated mouse behind a socket, and signals.
+rustix = { workspace = true, features = ["net", "process"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,2 @@
+# For tests inside a crate. Clippy reads only the nearest file: crates/engine has its own.
+allow-unwrap-in-tests = true

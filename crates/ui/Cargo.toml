@@ -1,0 +1,52 @@
+[package]
+name = "ratonera-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# Slint 1.19 asks for more than the rest of the workspace does.
+rust-version = "1.95"
+repository.workspace = true
+publish.workspace = true
+description = "The window"
+
+[dependencies]
+ratonera-model.workspace = true
+ratonera-ipc.workspace = true
+# Draws by itself on the CPU, so the window needs no GPU driver, Qt or GTK.
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "unstable-winit-030", "unstable-fontique-012"] }
+
+# Both already come with Slint, in these versions: reading SVG, and whether a click is in a shape.
+usvg = { version = "0.49", default-features = false }
+kurbo = "0.13"
+include_dir.workspace = true
+# Slint finds fonts with it. Named here only for this feature: the library of the system is loaded
+# when the window opens, so building needs no C headers.
+fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
+
+[build-dependencies]
+slint-build = { version = "=1.19.1", default-features = false, features = ["compat-1-18"] }
+
+[dev-dependencies]
+# Internal to Slint and tied to its exact version.
+i-slint-backend-testing = { version = "=1.19.1", features = ["renderer-software"] }
+png = "0.18"
+# The real service with simulated mice and a made-up desktop, for the tests of both together.
+ratonera-daemon.workspace = true
+ratonera-input.workspace = true
+ratonera-sim.workspace = true
+ratonera-fakes.workspace = true
+proptest.workspace = true
+
+# As in the workspace, but "deny" instead of "forbid": the code that Slint generates allows itself
+# some. `src/lib.rs` forbids it for everything that we write.
+[lints.rust]
+unsafe_code = "deny"
+
+# The same as in the workspace. A crate that changes one lint has to write all of them.
+[lints.clippy]
+allow_attributes_without_reason = "warn"
+dbg_macro = "warn"
+fn_params_excessive_bools = "warn"
+large_futures = "warn"
+manual_let_else = "warn"
+match_wildcard_for_single_variants = "warn"

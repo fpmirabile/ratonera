@@ -1,0 +1,20 @@
+name: An idea
+description: Something that Ratonera should do, or do in an easier way
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Readable in less than 2 minutes, straight to the point, no AI slop. Fill in every field that has a star.
+  - type: textarea
+    id: want
+    attributes:
+      label: What do you want to do, and what is in the way today?
+      description: One to three sentences. What you want to do matters more than how it should look.
+      placeholder: I want another DPI in each app without making profiles. Today I have to add every app by hand.
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How could it work?
+      description: Only if you have something in mind, or know a program that does it well.

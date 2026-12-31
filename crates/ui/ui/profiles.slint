@@ -1,0 +1,255 @@
+import { Theme, Focus, Shapes } from "theme.slint";
+import { Action, Arch, Asking, Block, Cards, Chip, Floating, Icon, Name, Press, Switch, Words } from "controls.slint";
+import { Page, Profile, Question } from "page.slint";
+
+// The sign of a profile.
+export component Tile inherits Arch {
+    in property <Profile> profile;
+    width: 28px;
+    height: 32px;
+    background: Theme.tiles[root.profile.tile];
+    Text { y: 9px; text: root.profile.letter; font-size: Theme.body-text; font-weight: 700; color: white; accessible-role: none; }
+}
+
+component Line inherits Press {
+    in property <string> text;
+    in property <int> at;
+    // The one that the arrow keys have reached.
+    in-out property <int> stop;
+    property <bool> wanted: root.stop == root.at;
+    changed wanted => { if (self.wanted) { self.take-focus(); } }
+    callback stepped(int);
+    label: root.text;
+    height: 44px;
+    ring-gap: -3px;
+    border-radius: Theme.rounded;
+    background: self.down || self.hover ? Theme.float-near : transparent;
+    key(event) => {
+        if (event.text == Key.DownArrow) {
+            root.stepped(1);
+            return accept;
+        }
+        if (event.text == Key.UpArrow) {
+            root.stepped(-1);
+            return accept;
+        }
+        if (event.text == Key.Tab || event.text == Key.Backtab) {
+            Page.close-menu();
+            return accept;
+        }
+        reject
+    }
+}
+
+// Over the page, above the button that opened it: one click for another profile.
+export component ProfileMenu inherits Rectangle {
+    // Beside the button, or above it in the wide column.
+    in property <length> left;
+    // Below it.
+    in property <length> foot;
+    property <int> count: Page.profiles.length;
+    property <length> lines: root.count * 46px;
+    // Below the profiles.
+    property <length> rest: 62px;
+    property <int> stop: -1;
+    function step(by: int) {
+        // After the profiles comes one more line.
+        root.stop = mod(root.stop + by + root.count + 1, root.count + 1);
+        // The active one cannot be chosen.
+        if (root.stop == Page.active-profile) { root.stop = mod(root.stop + by + root.count + 1, root.count + 1); }
+    }
+    TouchArea { clicked => { Page.close-menu(); } }
+    Floating {
+        x: root.left;
+        y: root.height - root.foot - self.height;
+        width: 300px;
+        height: min(46px + root.lines + root.rest, root.height - root.foot - 8px);
+        background: Theme.float;
+        border-radius: 20px;
+        accessible-role: groupbox;
+        accessible-label: "Switch profile";
+        // A click beside a line does not close it.
+        TouchArea { }
+        Text { x: 20px; y: 0; height: 46px; text: "Switch profile"; font-size: Theme.hint; color: Theme.side-dim; vertical-alignment: center; }
+        list := Flickable {
+            x: 8px;
+            y: 46px;
+            width: parent.width - 16px;
+            height: parent.height - 46px - root.rest;
+            content-width: self.width;
+            content-height: root.lines;
+            interactive: self.content-height > self.height;
+            for profile[i] in Page.profiles : Line {
+                y: i * 46px;
+                at: i;
+                stop <=> root.stop;
+                text: profile.name;
+                enabled: !profile.now;
+                accessible-item-selectable: true;
+                accessible-item-selected: profile.now;
+                background: profile.now ? Theme.here : self.down || self.hover ? Theme.float-near : transparent;
+                stepped(by) => { root.step(by); }
+                clicked => { Page.activate-profile(i); }
+                // The first one that can be chosen.
+                init => { if (i == (Page.active-profile == 0 ? 1 : 0)) { root.stop = i; self.take-focus(); } }
+                whole: name.preferred-width > name.width ? profile.name : "";
+                Tile { x: 10px; profile: profile; }
+                name := Text {
+                    x: 52px;
+                    width: parent.width - self.x - 44px;
+                    text: profile.name;
+                    font-size: Theme.body-text;
+                    font-weight: profile.now ? 700 : 400;
+                    color: Theme.ink;
+                    overflow: elide;
+                    accessible-role: none;
+                }
+                if profile.now : Icon { x: parent.width - self.width - 14px; commands: Shapes.check; ink: Theme.ink; }
+            }
+        }
+        Rectangle { x: 20px; y: parent.height - root.rest + 4px; width: parent.width - 40px; height: 1px; background: Theme.line; opacity: 0.6; }
+        Line {
+            x: 8px;
+            y: parent.height - self.height - 8px;
+            width: parent.width - 16px;
+            at: root.count;
+            stop <=> root.stop;
+            text: "Manage profiles...";
+            stepped(by) => { root.step(by); }
+            clicked => { Page.show-profiles(); }
+            Text { x: 12px; text: "Manage profiles..."; font-size: Theme.body-text; color: Theme.ink; accessible-role: none; }
+        }
+    }
+}
+
+// All about one, where it stands.
+component ProfileCard inherits Block {
+    in property <Profile> profile;
+    in property <int> index;
+    // With one there is nothing to activate.
+    property <bool> has-others: Page.profiles.length > 1;
+    property <bool> asks: Page.asked == root.index && (Page.question == Question.remove-profile || Page.question == Question.reset-profile);
+    // Beside a panel only the name and the apps have room.
+    property <bool> is-narrow: self.width < 620px;
+    HorizontalLayout {
+        height: Theme.line-height;
+        spacing: 8px;
+        VerticalLayout { horizontal-stretch: 0; alignment: center; Tile { profile: root.profile; } }
+        place := Rectangle {
+            horizontal-stretch: 1;
+            min-width: 60px;
+            Name {
+                x: 0;
+                width: min(parent.width, max(80px, self.needs + 4px));
+                label: "Name of the profile";
+                text: root.profile.name;
+                edited(text) => { Page.typing-profile-name(root.index, text); }
+            }
+        }
+        if !root.profile.follows && (!root.is-narrow || root.asks) && !(root.asks && Page.question == Question.remove-profile) : VerticalLayout {
+            horizontal-stretch: 0;
+            alignment: center;
+            Asking {
+                question: Question.reset-profile;
+                of: root.index;
+                quiet: true;
+                text: "Reset to " + Page.profiles[0].name;
+                label: "Reset " + root.profile.name + " to " + Page.profiles[0].name;
+                tip: "Buttons, DPI and lights as in " + Page.profiles[0].name + ", for all mice";
+                sure: "Reset " + root.profile.name + " for all mice";
+                returns: "reset-profile" + root.index;
+                confirmed => { Page.reset-profile(root.index); Focus.back = "add-app" + root.index; }
+            }
+        }
+        if !root.profile.first && !(root.asks && Page.question == Question.reset-profile) : VerticalLayout {
+            horizontal-stretch: 0;
+            alignment: center;
+            Asking {
+                question: Question.remove-profile;
+                of: root.index;
+                quiet: true;
+                text: "Remove";
+                label: "Remove " + root.profile.name;
+                sure: "Remove " + root.profile.name;
+                returns: "remove-profile" + root.index;
+                confirmed => { Page.remove-profile(root.index); Focus.back = "new-profile"; }
+            }
+        }
+        if root.has-others && !root.asks : VerticalLayout {
+            horizontal-stretch: 0;
+            width: 96px;
+            alignment: center;
+            if root.profile.now : HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+                VerticalLayout { alignment: center; Icon { commands: Shapes.check; ink: Theme.accent; width: 18px; height: 18px; } }
+                Text { text: "Active"; font-size: Theme.body-text; font-weight: 700; color: Theme.accent; vertical-alignment: center; }
+            }
+            if !root.profile.now : Action {
+                text: "Activate";
+                label: "Activate " + root.profile.name;
+                clicked => {
+                    Page.activate-profile(root.index);
+                    // This one is no button any more.
+                    Focus.back = root.profile.first ? "new-profile" : "add-app" + root.index;
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        // Under the name.
+        padding-left: 46px;
+        if root.profile.first : Text { height: 24px; text: "For all other apps"; font-size: Theme.hint; color: Theme.dim; vertical-alignment: top; }
+        if !root.profile.first : apps := Rectangle {
+            property <int> columns: max(1, floor((self.width + 8px) / 184px));
+            property <length> pitch: (self.width + 8px) / self.columns;
+            property <int> count: root.profile.apps.length;
+            height: (floor(self.count / self.columns) + 1) * (Theme.control + 8px);
+            for app[i] in root.profile.apps : Chip {
+                x: mod(i, apps.columns) * apps.pitch;
+                y: floor(i / apps.columns) * (Theme.control + 8px);
+                width: apps.pitch - 8px;
+                name: app;
+                remove: "Remove app " + app + " from " + root.profile.name;
+                removed => { Page.remove-app(root.index, i); Focus.back = "add-app" + root.index; }
+            }
+            Action {
+                x: mod(apps.count, apps.columns) * apps.pitch;
+                y: floor(apps.count / apps.columns) * (Theme.control + 8px);
+                width: min(self.min-width, apps.pitch - 8px);
+                quiet: true;
+                icon: Shapes.plus;
+                text: apps.count == 0 ? "Add app" : "Add another app";
+                label: self.text + " to " + root.profile.name;
+                returns: "add-app" + root.index;
+                clicked => { Page.add-app(root.index); }
+            }
+        }
+    }
+}
+
+export component Profiles inherits Cards {
+    for profile[i] in Page.profiles : ProfileCard { profile: profile; index: i; }
+    if Page.profiles.length > 1 : Block {
+        spacing: 0px;
+        Switch {
+            text: "Switch automatically when I open an app";
+            enabled: Page.only-by-hand == "";
+            on: Page.auto-switch;
+            accessible-description: Page.only-by-hand;
+            clicked => { Page.switch-automatic(); }
+        }
+        Words {
+            visible: self.text != "";
+            height: self.visible ? self.preferred-height + 6px : 0px;
+            text: Page.only-by-hand;
+            font-size: Theme.hint;
+            color: Theme.dim;
+        }
+    }
+    if Page.profiles.length == 1 : HorizontalLayout {
+        padding-left: Theme.inset;
+        padding-right: Theme.inset;
+        Words { text: "Add a profile to use other buttons and DPI in a game or an app."; color: Theme.dim; }
+    }
+}

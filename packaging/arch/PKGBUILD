@@ -1,0 +1,43 @@
+# Maintainer: fpmirabile
+pkgname=ratonera
+pkgver=0.6.0 # x-release-please-version
+pkgrel=1
+pkgdesc='Set up gaming mice of any brand'
+arch=(x86_64 aarch64)
+url='https://github.com/fpmirabile/ratonera'
+# The window has Slint and Noto Sans inside.
+license=('MIT' 'LicenseRef-Slint-Royalty-free-2.0' 'OFL-1.1')
+depends=(glibc libgcc fontconfig hicolor-icon-theme libxkbcommon libxkbcommon-x11 libxcursor libxi wayland)
+optdepends=("polkit: give access to the mouse from the window")
+makedepends=(cargo jq)
+install=ratonera.install
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP') # the release process writes the real one
+# The program is built by cargo, whose own link-time optimisation is used instead. Its profiles leave
+# nothing for a package with debug information either.
+options=(!lto !debug)
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release -p ratonera-cli --features real-mice
+  cargo build --frozen --profile window -p ratonera-ui
+  ./packaging/third-party-licenses.sh >target/THIRD-PARTY-LICENSES
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  export CARGO_TARGET_DIR=target
+  # Those that measure no time, so that a busy computer does not stop the installation.
+  cargo test --frozen -p ratonera-model -p ratonera-engine -p ratonera-proto
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  CARGO_TARGET_DIR=$PWD/target ./packaging/install.sh --destdir "$pkgdir" --prefix /usr
+}

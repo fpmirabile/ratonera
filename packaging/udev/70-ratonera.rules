@@ -1,0 +1,23 @@
+# Lets the person at the computer configure mice without root. See SECURITY.md.
+# The number must be below 73, where systemd applies "uaccess".
+
+ACTION=="remove", GOTO="ratonera_end"
+
+# Press the keys of reassigned buttons.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
+
+# Mice of any brand. Anything that is also a keyboard is left out...
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_MOUSE}=="1", ENV{ID_INPUT_KEYBOARD}!="1", TAG+="uaccess"
+# ...except the mice in devices/, because many look like one. One line for each id there; a test
+# checks that none is missing.
+# Logitech G502 X PLUS, behind its receiver and with a cable
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_MOUSE}=="1", ATTRS{id/vendor}=="046d", ATTRS{id/product}=="4099", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_MOUSE}=="1", ATTRS{id/vendor}=="046d", ATTRS{id/product}=="c095", TAG+="uaccess"
+
+# Logitech mice in the maker's own language: only those in devices/ that say family = "hidpp". Of a
+# receiver only the one part that speaks it, because on the others a keyboard types.
+# Logitech G502 X PLUS, its receiver and with a cable
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C547.????/hidraw/hidraw*", ATTRS{bInterfaceProtocol}=="00", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C095.????/hidraw/hidraw*", TAG+="uaccess"
+
+LABEL="ratonera_end"

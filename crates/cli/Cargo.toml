@@ -1,0 +1,32 @@
+[package]
+name = "ratonera-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "The ratonera command"
+
+[[bin]]
+name = "ratonera"
+path = "src/main.rs"
+
+[features]
+# The program that is installed has it. Without it, only simulated mice can be opened.
+real-mice = ["ratonera-model/real-mice"]
+
+[dependencies]
+ratonera-model.workspace = true
+ratonera-proto.workspace = true
+ratonera-daemon.workspace = true
+ratonera-ipc.workspace = true
+
+[dev-dependencies]
+# A simulated mouse, for the tests with a process of its own behind a socket.
+ratonera-input.workspace = true
+ratonera-sim.workspace = true
+ratonera-fakes.workspace = true
+
+[lints]
+workspace = true

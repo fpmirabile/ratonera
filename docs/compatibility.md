@@ -1,0 +1,30 @@
+# Mice and desktops
+
+## Mice
+
+| Mouse | Tested on a real one | Buttons, macros, profiles | Battery | DPI and polling rate | Lighting | Special buttons, such as sniper |
+|---|---|---|---|---|---|---|
+| Logitech G502 X PLUS | Yes | Yes | Yes | Yes | Yes, new | Yes |
+| Any other mouse | Not yet | Yes | If Linux knows it | No | No | No |
+
+You have another one? [Add it](adding-a-mouse.md), no programming needed, or [tell us](https://github.com/fpmirabile/ratonera/issues/new/choose) how it works, and it gets a line here.
+
+## Desktops
+
+| Desktop | Profile follows the app in front | Touchpad settings |
+|---|---|---|
+| KDE Plasma, Cinnamon | Yes | Yes |
+| GNOME on Wayland | No, you choose the profile | Yes |
+| Sway, Hyprland, Xfce, MATE, i3 | Yes | No |
+
+KDE Plasma was tried on a real computer, the others in virtual machines. The touchpad settings were not tried on a real touchpad yet: [tell us](https://github.com/fpmirabile/ratonera/issues/new/choose) how it goes.
+
+On Sway, i3 and Hyprland with `hyprland.conf` you add [one line](terminal.md#the-service), so that it starts with the computer.
+
+## Commands and uninstalling
+
+[In the terminal](terminal.md).
+
+## Other programs for mice
+
+Solaar, Piper, OpenRGB and Ratonera undo what the others do. Use only one of them for the same mouse.

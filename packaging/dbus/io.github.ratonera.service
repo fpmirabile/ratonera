@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=io.github.ratonera
+Exec=/usr/bin/ratonerad
+SystemdService=ratonerad.service

@@ -1,0 +1,62 @@
+# PAPER MOUSE. For the simulator only: nobody has measured any of this on a real one, so it must
+# not be copied to devices/.
+# From libratbag's data/devices/logitech-g305.device: the name, the receiver id, and that it has no
+# lights. That it has six buttons, its DPI range and its rates are from general knowledge. The slots
+# (spy_bit) are invented, with the left button away from slot 0 on purpose: code that counts on
+# eleven buttons, or on the order of a G502, fails here.
+schema = 1
+id = "paper-g305"
+name = "Logitech G305 (paper)"
+status = "untested"
+family = "hidpp"
+report_rates_hz = [125, 250, 500, 1000]
+
+[match]
+receiver = ["046d:4074"]
+
+[dpi]
+min = 200
+max = 12000
+step = 50
+
+[[buttons]]
+id = "dpi"
+label = "DPI"
+factory = "dpi_cycle"
+spy_bit = 0
+at = [0.5, 0.3]
+
+[[buttons]]
+id = "right"
+label = "Right click"
+native = "right"
+spy_bit = 1
+at = [0.7, 0.1]
+
+[[buttons]]
+id = "left"
+label = "Left click"
+native = "left"
+spy_bit = 2
+at = [0.3, 0.1]
+
+[[buttons]]
+id = "side_front"
+label = "Side, front"
+native = "forward"
+spy_bit = 3
+at = [0.1, 0.4]
+
+[[buttons]]
+id = "wheel"
+label = "Wheel click"
+native = "middle"
+spy_bit = 4
+at = [0.5, 0.1]
+
+[[buttons]]
+id = "side_back"
+label = "Side, back"
+native = "back"
+spy_bit = 5
+at = [0.1, 0.5]

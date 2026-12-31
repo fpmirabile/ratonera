@@ -1,0 +1,249 @@
+import { Theme, Shapes, TipSide } from "theme.slint";
+import { Battery, Icon, IconButton, Press, Scroll } from "controls.slint";
+import { Page, Card, Middle, Profile } from "page.slint";
+import { Tile } from "profiles.slint";
+
+component Sign inherits Image {
+    width: 36px;
+    height: 36px;
+    source: @image-url("../../../packaging/icons/io.github.ratonera.svg");
+    accessible-role: none;
+}
+
+// One line of the column, or only its picture where that is narrow.
+component Line inherits Press {
+    in property <bool> narrow;
+    in property <bool> here;
+    ring-gap: -2px;
+    // From its edge to its words.
+    out property <length> words: 62px;
+    tip-side: TipSide.right;
+    border-radius: Theme.rounded;
+    background: root.here ? Theme.here : root.down || root.hover ? Theme.near : transparent;
+}
+
+// The name of something, in a line of its own. Whoever shows it says all of it where it is cut.
+component NameText inherits Text {
+    callback told(bool);
+    property <bool> is-cut: self.preferred-width > self.width;
+    changed is-cut => { root.told(self.is-cut); }
+    init => { root.told(self.is-cut); }
+    font-size: Theme.body-text;
+    font-weight: 700;
+    color: Theme.ink;
+    overflow: elide;
+    accessible-role: none;
+}
+
+component Device inherits Line {
+    in property <Card> card;
+    in property <int> index;
+    property <bool> shows-charge: root.narrow && root.card.battery.text != "";
+    returns: "card" + index;
+    label: card.name;
+    property <string> more: card.about + (card.about != "" && card.battery.text != "" ? ", " : "") + card.battery.text;
+    tip: root.narrow ? card.name + (root.more == "" ? "" : "\n" + root.more) : "";
+    property <bool> is-cut;
+    whole: !root.narrow && root.is-cut ? card.name : "";
+    accessible-description: root.more;
+    accessible-item-selectable: true;
+    accessible-item-selected: card.now;
+    here: card.now;
+    clicked => { Page.open-card(root.index); Page.sidebar-is-over = false; }
+
+    Rectangle {
+        x: 10px;
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        background: Theme.card;
+        if !root.card.touchpad : Rectangle {
+            y: root.shows-charge ? 2px : 4px;
+            height: root.shows-charge ? 28px : 32px;
+            width: self.height * root.card.view-width / max(1, root.card.view-height);
+            for shape[i] in [root.card.body, root.card.buttons] : Path {
+                viewbox-width: root.card.view-width;
+                viewbox-height: root.card.view-height;
+                commands: shape;
+                fill: i == 0 ? Theme.key : Theme.line;
+            }
+        }
+        if root.card.touchpad : Rectangle {
+            width: 24px;
+            height: 18px;
+            border-radius: 4px;
+            background: Theme.line;
+        }
+        // How full the battery is, where there is no room for it beside the name.
+        if root.shows-charge : Rectangle {
+            x: 8px;
+            y: 33px;
+            width: 24px;
+            height: 3px;
+            border-radius: 1.5px;
+            background: Theme.higher;
+            Rectangle { x: 0; width: max(2px, root.card.battery.part * parent.width); border-radius: 1.5px; background: root.card.battery.low ? Theme.fault : Theme.accent; }
+        }
+        if root.narrow && root.card.battery.low : Rectangle {
+            x: parent.width - 11px;
+            y: -3px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            background: Theme.fault;
+            Icon { commands: Shapes.warning; ink: Theme.card; width: 10px; height: 10px; }
+        }
+    }
+    if !root.narrow : VerticalLayout {
+        x: root.words;
+        width: root.width - self.x - 12px;
+        alignment: center;
+        spacing: 1px;
+        NameText { text: root.card.name; told(is-cut) => { root.is-cut = is-cut; } }
+        if root.card.about != "" || root.card.battery.text != "" : HorizontalLayout {
+            spacing: 8px;
+            Text { text: root.card.about; horizontal-stretch: 1; min-width: 0px; font-size: Theme.small; color: Theme.side-dim; overflow: elide; accessible-role: none; }
+            if root.card.battery.text != "" : Battery { charge: root.card.battery; words: Theme.side-dim; }
+        }
+    }
+}
+
+// Which one is in use, so whose settings the page shows, and the way to the others.
+component ProfileButton inherits Line {
+    property <Profile> profile: Page.profiles[Page.active-profile];
+    property <bool> has-others: Page.profiles.length > 1;
+    returns: "profiles";
+    label: "Profile";
+    tip: root.narrow ? "Profile: " + root.profile.name : "";
+    property <bool> is-cut;
+    whole: !root.narrow && root.is-cut ? root.profile.name : "";
+    accessible-description: root.profile.name;
+    here: Page.profile-menu-is-open || Page.middle == Middle.profiles;
+    clicked => { Page.open-profiles(); Page.sidebar-is-over = false; }
+    Tile { x: 16px; profile: root.profile; }
+    if !root.narrow : VerticalLayout {
+        x: root.words;
+        width: root.width - self.x - 40px;
+        alignment: center;
+        Text { text: "Profile"; font-size: Theme.small; color: Theme.side-dim; accessible-role: none; }
+        NameText { text: root.profile.name; told(is-cut) => { root.is-cut = is-cut; } }
+    }
+    if !root.narrow : Icon { x: root.width - self.width - 12px; commands: root.has-others ? Shapes.choose : Shapes.forward; ink: Theme.side-dim; }
+}
+
+// Turns while the devices are looked for, a whole round at least, so that a click is seen.
+component Refresh inherits IconButton {
+    in-out property <angle> turned;
+    function at(radius: float, more: angle) -> string {
+        (10 + radius * cos(root.turned + more)) + " " + (10 + radius * sin(root.turned + more))
+    }
+    icon: "M " + root.at(6.96, -21deg) + " A 7 7 0 1 0 " + root.at(7.24, 20deg) + " M " + root.at(10.61, -45deg) + " L " + root.at(7.76, -15deg) + " L " + root.at(2.83, -45deg);
+    animate turned { duration: 600ms; easing: ease-in-out; }
+    clicked => { self.turned += 360deg; Page.look-again(); }
+    Timer {
+        interval: 600ms;
+        running: Page.is-looking;
+        triggered => { root.turned += 360deg; }
+    }
+}
+
+// Always there: every device is one click away. Folded it has only the pictures, each where it is in
+// the wide form, so that nothing jumps.
+export component Sidebar inherits Rectangle {
+    in property <bool> narrow;
+    in property <bool> low;
+    // Over the page, for a moment.
+    in property <bool> is-over;
+    callback toggled();
+    // Tab does not go on behind it.
+    function leaves(event: KeyEvent, key: string) -> EventResult {
+        if (root.is-over && event.text == key) {
+            root.toggled();
+            return accept;
+        }
+        reject
+    }
+    property <length> side: 8px;
+    property <length> wide: self.width - 2 * root.side;
+    property <length> middle: 20px;
+    property <length> words: 70px;
+    property <length> top: root.low ? 8px : 14px;
+    property <length> heading: root.top + (root.low ? 40px : 46px);
+    property <length> under: root.low ? 4px : 10px;
+    // Down from the upper edge of the profile, and from its lower one.
+    out property <length> foot: (Page.has-service ? 56px : 0px) + 48px + root.under;
+    out property <length> below-profile: root.foot - 52px;
+    background: Theme.side;
+    accessible-role: groupbox;
+    accessible-label: "Devices, profile and settings";
+
+    IconButton {
+        x: root.middle;
+        y: root.top;
+        icon: Shapes.sidebar;
+        over: Theme.near;
+        ink: Theme.side-dim;
+        label: root.narrow ? "Show sidebar" : "Hide sidebar";
+        tip-side: TipSide.right;
+        returns: root.is-over ? "sidebar-over" : "sidebar";
+        clicked => { root.toggled(); }
+        key(event) => { root.leaves(event, Key.Backtab) }
+    }
+    // In one line with the button. Folded there is room only for that one.
+    if !root.narrow : Sign { x: root.words; y: root.top; }
+    if !root.narrow : Text { x: root.words + 44px; y: root.top; height: 36px; vertical-alignment: center; text: "Ratonera"; font-size: Theme.title; font-weight: 700; color: Theme.ink; }
+    if Page.has-service : Refresh {
+        x: root.middle;
+        y: root.heading;
+        over: Theme.near;
+        ink: Theme.side-dim;
+        label: "Refresh";
+        tip-side: TipSide.right;
+    }
+    if Page.has-service && !root.narrow : Text { x: root.words; y: root.heading; height: Theme.control; text: Page.cards.length == 0 ? "No devices" : "Devices"; font-size: Theme.hint; color: Theme.side-dim; vertical-alignment: center; }
+
+    if Page.has-service : Scroll {
+        x: 0;
+        // The ring of the first one and of the last one fits in.
+        y: root.heading + 37px;
+        width: root.width;
+        height: root.height - self.y - root.foot;
+        needs: lines.preferred-height;
+        lines := VerticalLayout {
+            x: root.side;
+            y: 0;
+            width: root.wide;
+            padding-top: 1px;
+            padding-bottom: 1px;
+            alignment: start;
+            spacing: 4px;
+            for card[i] in Page.cards : Device { height: 52px; card: card; index: i; narrow: root.narrow; }
+        }
+    }
+
+    if Page.has-service : ProfileButton {
+        x: root.side;
+        y: root.height - root.foot;
+        width: root.wide;
+        height: 52px;
+        narrow: root.narrow;
+    }
+    Line {
+        x: root.side;
+        y: root.height - 48px - root.under;
+        width: root.wide;
+        height: Theme.line-height;
+        narrow: root.narrow;
+        label: "Settings";
+        tip: root.narrow ? "Settings" : "";
+        accessible-description: "";
+        returns: "settings";
+        here: Page.middle == Middle.settings;
+        accessible-item-selectable: true;
+        accessible-item-selected: Page.middle == Middle.settings;
+        clicked => { Page.show-settings(); Page.sidebar-is-over = false; }
+        key(event) => { root.leaves(event, Key.Tab) }
+        Icon { x: 20px; commands: Shapes.settings; ink: parent.here || parent.hover ? Theme.ink : Theme.side-dim; }
+        if !root.narrow : Text { x: parent.words; text: "Settings"; font-size: Theme.body-text; font-weight: Page.middle == Middle.settings ? 700 : 400; color: Theme.ink; accessible-role: none; }
+    }
+}

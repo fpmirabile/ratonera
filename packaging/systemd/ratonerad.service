@@ -1,0 +1,26 @@
+# install.sh writes the folder of the program into it. The package does not turn it on: the window
+# does when it is opened for the first time ever, and has a switch for it in its settings. In a
+# terminal: systemctl --user enable --now ratonerad
+[Unit]
+Description=Ratonera, for the buttons and settings of your mice
+PartOf=graphical-session.target
+After=graphical-session.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=dbus
+BusName=io.github.ratonera
+ExecStart=/usr/bin/ratonerad
+# After a crash the mouse still has silent buttons. Does nothing after a good end.
+ExecStopPost=/usr/bin/ratonerad --release
+Restart=on-failure
+RestartSec=2
+# It cannot begin, above all because another one is running.
+RestartPreventExitStatus=1
+# At the end every mouse gets its settings back, and a slow one may take a while.
+TimeoutStopSec=60
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target

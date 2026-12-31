@@ -1,0 +1,259 @@
+import { Theme, Focus } from "theme.slint";
+import { Action, Choices, Press, Scroll, Sheet, Slide, Values } from "controls.slint";
+import { Hole, Outline } from "mouse.slint";
+import { Page, Lamp, SlideKind, Slider } from "page.slint";
+
+// One light by its number, or all of them.
+component Chip inherits Press {
+    in property <string> text;
+    in property <bool> here;
+    // The colour of the light, where the drawing cannot show it.
+    in property <brush> glow;
+    accessible-item-selectable: true;
+    accessible-item-selected: here;
+    height: 28px;
+    ring-gap: -3px;
+    border-radius: 9px;
+    clip: true;
+    background: here ? Theme.accent : self.down || self.hover ? Theme.line : Theme.key;
+    Text {
+        text: root.text;
+        font-size: Theme.small;
+        font-weight: root.here ? 700 : 400;
+        color: root.here ? Theme.on-accent : Theme.ink;
+    }
+    Rectangle {
+        y: root.height - self.height;
+        height: 6px;
+        background: root.glow;
+    }
+}
+
+component Drawing inherits Rectangle {
+    // A dim light still shows its colour.
+    property <float> strength: Page.brightness.place < 0 ? 1 : 0.35 + 0.65 * Page.brightness.place;
+    // The drawing keeps its size when the numbers go.
+    property <length> below: Page.lamps.length > 1 && root.width >= 260px ? 64px : 16px;
+    property <float> ratio: Page.view-width / max(1, Page.view-height);
+    property <length> chip: min(28px, (self.width - 88px) / max(1, Page.lamps.length) - 4px);
+    property <length> chips: Page.lamps.length * (root.chip + 3px) + 34px;
+    property <length> chips-x: (self.width - root.chips) / 2;
+    property <length> chips-y: drawing.y + drawing.height + 24px;
+    // Without a place for any light the whole mouse shows the colour that they all have.
+    property <bool> glows: Page.glows && Page.lamps[0].shape == "";
+    property <int> pointed: touch.has-hover ? Page.lamp-at(touch.mouse-x / touch.width * Page.view-width, touch.mouse-y / touch.height * Page.view-height) : -1;
+    function shown(lamp: Lamp) -> color {
+        Page.own-lights ? transparent : lamp.lit ? lamp.color.mix(Theme.body, root.strength) : lamp.color
+    }
+
+    Hole { height: parent.height - self.y; mouse-x: drawing.x; mouse-y: drawing.y; mouse-width: drawing.width; mouse-height: drawing.height; }
+    drawing := Rectangle {
+        height: max(40px, min(root.height - 16px - root.below, (root.width - 32px) / root.ratio));
+        width: self.height * root.ratio;
+        y: 8px + (root.height - 8px - root.below - self.height) / 2;
+        Outline {
+            commands: Page.body;
+            fill: Theme.body;
+            stroke-width: root.glows ? 5px : 1.5px;
+            stroke: root.glows ? Page.glow.mix(Theme.body, root.strength) : Theme.line;
+        }
+        for button in Page.buttons : Outline { commands: button.shape; fill: Theme.key; }
+        for detail in Page.details : Outline { commands: detail; }
+        for lamp[i] in Page.lamps : Outline {
+            commands: lamp.shape;
+            fill: root.shown(lamp);
+            stroke: i == Page.lamp || i == root.pointed ? Theme.ink : Theme.line;
+            stroke-width: i == Page.lamp ? 2px : 1px;
+        }
+        touch := TouchArea {
+            mouse-cursor: root.pointed >= 0 ? pointer : default;
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) { Focus.visible = false; }
+            }
+            clicked => { if (root.pointed >= 0) { Page.choose-lamp(root.pointed); } }
+        }
+    }
+
+    // From each light to its number. Where there is no room for them, the lights take the click.
+    if Page.can-choose-lamps && (root.chip >= 18px || Page.lamps[0].shape == "") : Rectangle {
+        for lamp[i] in Page.lamps : Path {
+            property <float> top: (drawing.y + lamp.y * drawing.height) / 1px;
+            property <float> from: (drawing.x + lamp.x * drawing.width) / 1px;
+            property <float> to: (root.chips-x + 37px + i * (root.chip + 3px) + root.chip / 2) / 1px;
+            visible: lamp.x >= 0;
+            width: root.width;
+            height: root.height;
+            viewbox-width: root.width / 1px;
+            viewbox-height: root.height / 1px;
+            commands: "M " + self.from + " " + self.top + " L " + self.to + " " + (root.chips-y / 1px - 8) + " V " + root.chips-y / 1px;
+            stroke: i == Page.lamp ? Theme.ink : Theme.line;
+            stroke-width: i == Page.lamp ? 2px : 1px;
+        }
+        Chip {
+            x: root.chips-x;
+            y: root.chips-y;
+            width: 34px;
+            text: "All";
+            label: "All lights";
+            here: Page.lamp < 0;
+            clicked => { if (Page.lamp >= 0) { Page.choose-lamp(Page.lamp); } }
+        }
+        for lamp[i] in Page.lamps : Chip {
+            x: root.chips-x + 37px + i * (root.chip + 3px);
+            y: root.chips-y;
+            width: root.chip;
+            text: i + 1;
+            label: lamp.name;
+            here: i == Page.lamp;
+            glow: lamp.shape == "" ? root.shown(lamp) : transparent;
+            clicked => { Page.choose-lamp(i); }
+        }
+    }
+}
+
+component Colors inherits Rectangle {
+    // The name of the one under the pointer or with the keyboard, or else of the one in use.
+    out property <string> named: root.pointed >= 0 && root.pointed < Page.swatches.length ? Page.swatches[root.pointed].name.to-lowercase() : Page.color-name;
+    property <int> pointed: -1;
+    property <int> each-row: 6;
+    property <length> pitch: (self.width + 8px) / root.each-row;
+    height: ceil(Page.swatches.length / root.each-row) * 36px - 8px;
+    for swatch[i] in Page.swatches : Press {
+        x: mod(i, root.each-row) * root.pitch;
+        y: floor(i / root.each-row) * 36px;
+        width: root.pitch - 8px;
+        height: 28px;
+        // The effect "Off" beside them is for all of the lights.
+        label: swatch.name == "Off" ? "Light off" : swatch.name;
+        accessible-item-selectable: true;
+        accessible-item-selected: swatch.now;
+        ring-gap: 0px;
+        border-radius: 10px;
+        border-width: swatch.now || self.hover ? 2.5px : 1px;
+        border-color: swatch.now ? Theme.ink : self.hover ? Theme.dim : Theme.up;
+        background: swatch.now ? Theme.card : swatch.color;
+        clicked => { Page.choose-color(i); }
+        property <bool> pointed: self.hover || (self.has-focus && Focus.visible);
+        changed pointed => {
+            // The next one may have come first.
+            if (self.pointed) { root.pointed = i; } else if (root.pointed == i) { root.pointed = -1; }
+        }
+        if swatch.now : Rectangle {
+            x: 5px;
+            y: 5px;
+            width: parent.width - 10px;
+            height: parent.height - 10px;
+            border-radius: 5px;
+            background: swatch.color;
+        }
+    }
+}
+
+// A slider with its name and value.
+component Named inherits HorizontalLayout {
+    in property <string> text;
+    in property <SlideKind> kind;
+    in property <Slider> value;
+    in property <string> words;
+    spacing: 8px;
+    VerticalLayout {
+        width: 92px;
+        alignment: center;
+        Text { text: root.text; font-size: Theme.body-text; color: Theme.ink; }
+        Text { text: root.words; font-size: Theme.small; color: Theme.dim; }
+    }
+    VerticalLayout {
+        alignment: center;
+        Slide { kind: root.kind; label: root.text; value: root.value; }
+    }
+}
+
+// The colour, and how bright and how fast.
+component Look inherits VerticalLayout {
+    spacing: 14px;
+    if Page.swatches.length > 0 : VerticalLayout {
+        spacing: 10px;
+        Text {
+            text: (Page.lamp < 0 ? "Color" : "Color of light " + (Page.lamp + 1)) + (colors.named == "" ? "" : ": " + colors.named);
+            font-size: Theme.body-text;
+            color: Theme.ink;
+        }
+        colors := Colors { }
+        HorizontalLayout {
+            alignment: start;
+            Action { text: "Custom color"; returns: "light-options"; clicked => { Page.show-light-options(); } }
+        }
+    }
+    if Page.brightness.place >= 0 : Named { text: "Brightness"; kind: SlideKind.brightness; value: Page.brightness; words: Page.brightness.words; }
+    if Page.pace.place >= 0 : Named { text: "Speed"; kind: SlideKind.pace; value: Page.pace; words: Page.pace.words + " per cycle"; }
+    if Page.can-reverse : HorizontalLayout {
+        alignment: start;
+        Action { text: "Reverse direction"; clicked => { Page.reverse(); } }
+    }
+    if Page.dark-after.length > 0 : VerticalLayout {
+        spacing: 8px;
+        Text { text: "Turn off when idle"; font-size: Theme.body-text; color: Theme.ink; }
+        Values { columns: 3; lines: Page.dark-after; chosen(i) => { Page.choose-dark-after(i); } }
+    }
+}
+
+component Effects inherits Rectangle {
+    in property <bool> low;
+    height: list.pitch * Page.effects.length;
+    list := Choices { pitch: root.low ? 34px : 42px; lines: Page.effects; chosen(i) => { Page.choose-effect(i); } }
+}
+
+export component Lights inherits Rectangle {
+    in property <length> foot;
+    property <bool> low: self.height < 330px;
+    // Beside a panel there is room for one column beside the drawing.
+    property <bool> is-narrow: self.width < 684px;
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        padding-bottom: root.foot;
+        spacing: Theme.gap;
+        Rectangle {
+            horizontal-stretch: 1;
+            Drawing { y: 0; height: parent.height + root.foot; }
+        }
+        VerticalLayout {
+            width: root.is-narrow ? min(300px, root.width * 0.55) : min(600px, root.width * 0.6);
+            alignment: center;
+            Sheet {
+                height: min(columns.preferred-height + 2 * Theme.gap, root.height - root.foot);
+                Scroll {
+                    x: Theme.list-inset;
+                    y: Theme.gap;
+                    width: parent.width - self.x - 4px;
+                    height: parent.height - 2 * Theme.gap;
+                    needs: columns.preferred-height;
+                    columns := HorizontalLayout {
+                        x: 0;
+                        y: 0;
+                        width: parent.width - 4px;
+                        spacing: 20px;
+                        if !root.is-narrow : VerticalLayout {
+                            width: max(192px, parent.width * 0.4);
+                            alignment: start;
+                            Effects { low: root.low; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: start;
+                            spacing: 14px;
+                            padding-right: Theme.inset - 8px;
+                            padding-top: root.is-narrow ? 0px : 8px;
+                            padding-bottom: 2px;
+                            // "Off" is among the first.
+                            if root.is-narrow : Effects { low: root.low; }
+                            HorizontalLayout { padding-left: root.is-narrow ? 14px : 0px; Look { } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
