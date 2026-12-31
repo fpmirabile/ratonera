@@ -660,11 +660,7 @@ impl HidppMouse {
                     (Some(f::BUTTON_SPY), 0) => {
                         self.buttons_changed(u16::from_be_bytes([params[0], params[1]]));
                     }
-                    (Some(f::ONBOARD), 0 | 1) if self.session.is_none() => {
-                        if !self.out.contains(&NativeEvent::OwnDpi) {
-                            self.out.push_back(NativeEvent::OwnDpi);
-                        }
-                    }
+                    (Some(f::ONBOARD), 0 | 1) if self.session.is_none() => self.own_dpi_changed(),
                     // The mouse changes its profile or DPI by itself only outside host mode.
                     (Some(f::ONBOARD), 0 | 1) if self.known.mode.need(&HOST_MODE).is_nothing() => {
                         self.interfered()?;
@@ -681,6 +677,13 @@ impl HidppMouse {
             }
         }
         Ok(())
+    }
+
+    /// Said once, however often it comes before somebody listens.
+    fn own_dpi_changed(&mut self) {
+        if !self.out.contains(&NativeEvent::OwnDpi) {
+            self.out.push_back(NativeEvent::OwnDpi);
+        }
     }
 
     fn step_done(&mut self, step: Step, reply: &Params) -> Result<()> {

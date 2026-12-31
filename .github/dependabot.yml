@@ -7,6 +7,13 @@ updates:
     groups:
       small-updates:
         update-types: [minor, patch]
+    # Slint brings these too. In another version than its own they would be in the program twice, so
+    # they change together with Slint.
+    ignore:
+      - dependency-name: fontique
+      - dependency-name: usvg
+      - dependency-name: zbus
+        update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
     directory: /
     schedule:
