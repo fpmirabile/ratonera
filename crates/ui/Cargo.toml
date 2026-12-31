@@ -21,7 +21,7 @@ kurbo = "0.13"
 include_dir.workspace = true
 # Slint finds fonts with it. Named here only for this feature: the library of the system is loaded
 # when the window opens, so building needs no C headers.
-fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
+fontique = { version = "0.13", default-features = false, features = ["fontconfig-dlopen"] }
 
 [build-dependencies]
 slint-build = { version = "=1.19.1", default-features = false, features = ["compat-1-18"] }
