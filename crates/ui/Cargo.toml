@@ -16,7 +16,7 @@ ratonera-ipc.workspace = true
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "unstable-winit-030", "unstable-fontique-012"] }
 
 # Both already come with Slint, in these versions: reading SVG, and whether a click is in a shape.
-usvg = { version = "0.49", default-features = false }
+usvg = { version = "0.51", default-features = false }
 kurbo = "0.13"
 include_dir.workspace = true
 # Slint finds fonts with it. Named here only for this feature: the library of the system is loaded
