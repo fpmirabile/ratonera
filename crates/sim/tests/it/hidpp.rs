@@ -243,10 +243,11 @@ fn wishes_the_mouse_cannot_fulfil() {
 }
 
 #[test]
-fn a_mouse_without_a_device_file() {
+fn a_mouse_without_a_device_file_that_does_not_tell_its_buttons() {
     for slot in [Some(1), None] {
         let setup = Setup {
             slot,
+            unnamed_buttons: 1,
             ..Setup::default()
         };
         let mut b = Bench::new(&paper(), setup);
@@ -260,6 +261,41 @@ fn a_mouse_without_a_device_file() {
         assert!(matches!(refused, Err(Error::Unsupported(_))));
         assert_eq!(b.sim.writes(), []);
         b.finish();
+    }
+}
+
+/// Everything from the mouse itself: which buttons it has, what they do and where they report.
+#[test]
+fn a_mouse_without_a_device_file_describes_itself() {
+    for (name, setup) in Setup::each() {
+        let file = ratonera_model::device::named("g502-x-plus").unwrap();
+        let mut b = Bench::new(&file, setup);
+        b.spec = None;
+        let m = b.open().unwrap();
+        let learned = m.mouse().spec.clone().expect(name);
+        assert_eq!(b.sim.writes(), [], "{name}: only reads");
+        assert_eq!(learned.name, file.name, "{name}");
+        for ours in &file.buttons {
+            let same = |b: &&ratonera_model::device::ButtonSpec| b.spy_bit == ours.spy_bit;
+            let b = learned.buttons.iter().find(same).expect(name);
+            assert_eq!(
+                (b.native, b.factory),
+                (ours.native, ours.factory),
+                "{name}: {}",
+                ours.id
+            );
+        }
+        assert_eq!(learned.buttons.len(), file.buttons.len(), "{name}");
+        let learned = m.mouse().capabilities.clone();
+        drop(m);
+        b.spec = Some(file);
+        let described = b.open().unwrap().mouse().capabilities.clone();
+        assert_eq!(learned.dpi, described.dpi, "{name}");
+        assert_eq!(
+            learned.buttons.map(|b| b.remappable.len()),
+            described.buttons.map(|b| b.remappable.len()),
+            "{name}"
+        );
     }
 }
 

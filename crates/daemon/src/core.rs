@@ -14,9 +14,10 @@ mod shown;
 use crate::battery;
 use crate::keys_to_hold::KeysToHold;
 use crate::last_steps::StepsByModel;
+use crate::orders::speed::SpeedKeeper;
 use crate::orders::{App, Order, Rest, Seen, Starts, hold_key, touchpad};
 use crate::own_files::{self, OwnFile};
-use crate::speeds_before::SpeedsBefore;
+use crate::speeds_before::{ALL_MICE, SpeedsBefore};
 use crate::store::{Saved, Store};
 use crate::touchpads::Touchpads;
 use crate::{Command, End, Notice, Status};
@@ -74,6 +75,9 @@ pub struct Core {
     by_hand: Option<ProfileId>,
     is_paused: bool,
     speeds_before: SpeedsBefore,
+    /// The speed that all mice have together, where the desktop has only one. From -1 to 1, and `None` as
+    /// long as it does not offer it.
+    one_speed: Option<f64>,
     /// By `Known::number`, of those that are gone: it was said that the battery is low.
     said_low: BTreeSet<String>,
     /// Which mouse a client watches.
@@ -134,7 +138,7 @@ struct Known {
     /// The mouse works by itself since then: until it has settled, its speed is no news.
     by_itself: Time,
     limits: Vec<Unavailable>,
-    /// From -1 to 1, and finer than `DESKTOP_SPEED`.
+    /// From -1 to 1, and finer than `DESKTOP_SPEED`. Never one that is of all mice.
     desktop_speed: Option<f64>,
     /// Why its loop ended.
     ended: Option<String>,
@@ -190,13 +194,14 @@ impl Core {
             keys: KeysToHold::new(&store),
             steps: StepsByModel::new(&store),
             given_back: store.given_back(),
+            speeds_before: SpeedsBefore::new(&store),
             store,
             preview: None,
             by_hand: None,
             watching: BTreeMap::new(),
             mice: BTreeMap::new(),
             last_mouse: 0,
-            speeds_before: SpeedsBefore::default(),
+            one_speed: None,
             said_low: BTreeSet::new(),
             clients: BTreeMap::new(),
             last_client: 0,
@@ -326,8 +331,6 @@ impl Core {
                 None => self.seen_first(seen),
             }
         }
-        let used: BTreeSet<_> = self.mice.values().map(|m| m.id.clone()).collect();
-        self.speeds_before.only(&used);
         if self.look == Look::Begun {
             self.look = Look::Done;
         }
@@ -346,7 +349,6 @@ impl Core {
         };
         let problem = self.take_along(had, &seen.mouse);
         self.check_file(&seen.mouse);
-        self.speeds_before.came(&self.store, &id);
         let known = Known {
             mouse: seen.mouse.clone(),
             seen,
@@ -979,31 +981,78 @@ impl Core {
         self.changed();
     }
 
+    /// This desktop is there and can change the speed.
+    pub fn speed_is_kept_by(&mut self, keeper: SpeedKeeper) {
+        if self.speeds_before.keeper() != keeper {
+            self.speeds_before.is_kept_by(keeper);
+            self.forget_speeds();
+            self.changed();
+        }
+        self.no_desktop_speed(None);
+    }
+
     /// Why the desktop cannot change the speed of a mouse.
     pub fn no_desktop_speed(&mut self, why: Option<String>) {
         if self.no_desktop_speed == why {
             return;
         }
         if why.is_some() {
-            self.mice.values_mut().for_each(|m| m.desktop_speed = None);
+            self.speeds_before.nothing_is_under_way();
+            self.forget_speeds();
         }
         self.no_desktop_speed = why;
         self.changed();
     }
 
-    /// As the desktop has it, from -1 to 1. `None`: it does not offer it for this mouse.
-    pub fn desktop_speed(&mut self, key: MouseKey, speed: Option<f64>) {
-        let Some(mouse) = self.mice.get_mut(&key) else {
+    fn forget_speeds(&mut self) {
+        self.one_speed = None;
+        self.mice.values_mut().for_each(|m| m.desktop_speed = None);
+    }
+
+    /// As the desktop has it, from -1 to 1. `None`: it does not offer it. No mouse: it has one for all.
+    pub fn desktop_speed(&mut self, whose: Option<MouseKey>, speed: Option<f64>) {
+        // The person sees what they have chosen. After the change it is said once more.
+        if self.speeds_before.is_under_way(whose) {
             return;
+        }
+        let (model, known) = match whose.map(|key| self.mice.get_mut(&key)) {
+            None => (ALL_MICE.to_owned(), &mut self.one_speed),
+            Some(Some(mouse)) => (mouse.id.clone(), &mut mouse.desktop_speed),
+            Some(None) => return,
         };
-        let before = std::mem::replace(&mut mouse.desktop_speed, speed);
-        let id = mouse.id.clone();
-        if before != speed {
+        let last = std::mem::replace(known, speed);
+        let before = self.speeds_before.of(&model);
+        if self.speeds_before.is_owed(&model) {
+            let now = self.speeds_now(&model);
+            (self.speeds_before).forget_if_theirs(&self.store, &model, &now);
+        }
+        let wanted = (self.speeds_before).heard(&self.store, &model, last, speed);
+        if last != speed || before != self.speeds_before.of(&model) {
             self.changed();
         }
-        let wanted = (self.speeds_before).heard(&self.store, &id, before, speed);
-        let order = wanted.map(|wanted| Order::DesktopSpeed(key, wanted));
-        self.orders.extend(order);
+        if let Some(wanted) = wanted {
+            self.speeds_before.is_ordered(&model, whose);
+            self.orders.push(Order::DesktopSpeedBack(whose, wanted));
+        }
+    }
+
+    pub fn is_speed_under_way(&self) -> bool {
+        self.speeds_before.is_any_under_way()
+    }
+
+    /// Of all mice of this model that have one.
+    fn speeds_now(&self, model: &str) -> Vec<f64> {
+        let its = self.mice.values().filter(|m| m.id == model);
+        match model {
+            ALL_MICE => self.one_speed.into_iter().collect(),
+            _ => its.filter_map(|m| m.desktop_speed).collect(),
+        }
+    }
+
+    /// The desktop has carried out one `Order::DesktopSpeed` or `DesktopSpeedBack` for this mouse, or
+    /// could not. It says afterwards what it has now.
+    pub fn speed_order_is_done(&mut self, whose: Option<MouseKey>) {
+        self.speeds_before.is_done(whose);
     }
 
     pub fn starts_with_system(&mut self, starts: Starts) {
@@ -1116,7 +1165,7 @@ impl Core {
     }
 
     /// The program and what it is told.
-    pub fn touchpad_page(&self) -> Result<[&'static str; 2]> {
+    pub fn touchpad_page(&self) -> Result<touchpad::Page> {
         let page = self.touchpads.page();
         page.ok_or_else(|| Error::Refused("There is no touchpad to open the settings of.".into()))
     }
@@ -1154,6 +1203,7 @@ impl Core {
             let clients = self.clients.keys();
             self.news.extend(clients.map(|c| (*c, Event::Stopped)));
             self.steps.note(&self.store);
+            self.speeds_before.ends();
             self.orders.push(Order::Stop);
         }
     }
@@ -1179,10 +1229,8 @@ impl Core {
         if had_file && !self.saved.has_file() {
             // If it cannot be noted, those that are here get their speed all the same, and nobody
             // waits for an answer.
-            let _ = self.store.owe_all_speeds();
-            for id in self.speeds_before.models() {
-                let _ = self.put_speed_back(&id);
-            }
+            let _ = self.speeds_before.owe_all(&self.store);
+            let _ = self.put_speeds_back(self.with_speeds());
         }
         let mice: Vec<_> = self.mice.values().map(|m| m.mouse.clone()).collect();
         mice.iter().for_each(|mouse| self.check_file(mouse));
@@ -1364,16 +1412,25 @@ impl Core {
         self.forget_steps(self.steps.those(is_its));
         if id.is_none() {
             done = done.and(self.store.forget_with_keys(None));
-            done = done.and(self.store.owe_all_speeds());
+            done = done.and(self.speeds_before.owe_all(&self.store));
         } else {
             let numbers = self.mice.values().filter(|m| is_it(m)).map(Known::number);
             for number in numbers.collect::<BTreeSet<_>>() {
                 done = done.and(self.store.forget_with_keys(Some(&number)));
             }
         }
-        for id in &ids {
-            done = done.and(self.put_speed_back(id));
-        }
+        let is_for_all = self.speeds_before.keeper().is_for_all();
+        let speeds = match id {
+            None => self.with_speeds(),
+            // The one of all mice was not changed for a mouse whose page does not have it.
+            Some(id) if is_for_all => {
+                let mut its = self.mice.values().filter(|m| m.id == id);
+                let is_its = its.any(|m| self.offered_speed(m).is_some());
+                BTreeSet::from_iter(is_its.then(|| ALL_MICE.to_owned()))
+            }
+            Some(_) => ids,
+        };
+        done = done.and(self.put_speeds_back(speeds));
         for key in self.keys() {
             let mouse = self.mice.get_mut(&key).expect("one of them");
             if is_it(mouse) {
@@ -1390,35 +1447,76 @@ impl Core {
         done.map(|()| Revision::of(&self.saved.settings))
     }
 
-    /// The order goes out also if this fails, see `SpeedsBefore::owe`.
-    fn put_speed_back(&mut self, id: &str) -> Result<()> {
-        let Some(before) = self.speeds_before.of(id).map(|before| before.speed) else {
-            return Ok(());
-        };
-        let owed = self.speeds_before.owe(&self.store, id);
-        for (key, mouse) in self.mice.iter_mut().filter(|(_, m)| m.id == id) {
-            if let Some(now) = &mut mouse.desktop_speed {
-                *now = before;
-                self.orders.push(Order::DesktopSpeed(*key, before));
+    /// The orders go out also if this fails, see `SpeedsBefore::owe`.
+    fn put_speeds_back(&mut self, models: BTreeSet<String>) -> Result<()> {
+        let mut done = Ok(());
+        for model in models {
+            let now = self.speeds_now(&model);
+            (self.speeds_before).forget_if_theirs(&self.store, &model, &now);
+            let Some(before) = self.speeds_before.of(&model).map(|before| before.speed) else {
+                continue;
+            };
+            done = done.and(self.speeds_before.owe(&self.store, &model));
+            let one = (model == ALL_MICE).then_some((None, &mut self.one_speed));
+            let its = self.mice.iter_mut().filter(|(_, m)| m.id == model);
+            let its = its.map(|(key, m)| (Some(*key), &mut m.desktop_speed));
+            for (whose, now) in one.into_iter().chain(its) {
+                if let Some(now) = now {
+                    *now = before;
+                    self.speeds_before.is_ordered(&model, whose);
+                    self.orders.push(Order::DesktopSpeedBack(whose, before));
+                }
             }
         }
-        owed
+        done
+    }
+
+    /// All that can have a speed on this desktop now: the models that are there, or `ALL_MICE`, which
+    /// needs none.
+    fn with_speeds(&self) -> BTreeSet<String> {
+        match self.speeds_before.keeper().is_for_all() {
+            true => [ALL_MICE.to_owned()].into(),
+            false => self.mice.values().map(|m| m.id.clone()).collect(),
+        }
+    }
+
+    /// What the page of this mouse has. One that is for all mice is not there, where the mouse has a DPI
+    /// or has not said yet whether it does: nobody would look for it there.
+    fn offered_speed(&self, mouse: &Known) -> Option<f64> {
+        let has_no_dpi = mouse.can_tell() && mouse.mouse.capabilities.dpi.is_none();
+        match self.speeds_before.keeper().is_for_all() {
+            true => self.one_speed.filter(|_| has_no_dpi),
+            false => mouse.desktop_speed,
+        }
     }
 
     pub fn set_desktop_speed(&mut self, key: MouseKey, speed: i8) -> Result<()> {
-        self.mouse(key)?;
+        let mouse = self.mice.get(&key).ok_or(Error::NoSuchMouse)?;
         if !DESKTOP_SPEED.contains(&speed) {
             return refused("There is no such speed.");
         }
-        let mouse = self.mouse(key)?;
-        let id = mouse.id.clone();
-        let Some(now) = mouse.desktop_speed else {
+        let Some(now) = self.offered_speed(mouse) else {
             return refused("This desktop does not let Ratonera change the speed of this mouse.");
         };
-        (self.speeds_before).about_to_change(&self.store, &id, now)?;
-        let speed = f64::from(speed) / 10.0;
-        self.mouse(key)?.desktop_speed = Some(speed);
-        self.orders.push(Order::DesktopSpeed(key, speed));
+        let is_for_all = self.speeds_before.keeper().is_for_all();
+        let model = if is_for_all { ALL_MICE } else { &mouse.id }.to_owned();
+        let all = self.speeds_now(&model);
+        (self.speeds_before).forget_if_theirs(&self.store, &model, &all);
+        // The page shows a step, and whoever goes back to that of before wants exactly what it was.
+        let before = self.speeds_before.of(&model).map(|before| before.speed);
+        let before = before.filter(|before| steps(*before) == speed);
+        let speed = before.unwrap_or(f64::from(speed) / 10.0);
+        (self.speeds_before).about_to_change(&self.store, &model, now, speed)?;
+        let whose = (!is_for_all).then_some(key);
+        match whose {
+            None => self.one_speed = Some(speed),
+            Some(key) => self.mouse(key)?.desktop_speed = Some(speed),
+        }
+        self.speeds_before.is_ordered(&model, whose);
+        self.orders.push(match before {
+            Some(before) => Order::DesktopSpeedBack(whose, before),
+            None => Order::DesktopSpeed(whose, speed),
+        });
         self.changed();
         Ok(())
     }
@@ -1628,9 +1726,9 @@ impl Core {
                 self.look_at_desktop();
                 self.orders.push(Order::LookAtStart);
                 self.read_again();
-                for id in self.speeds_before.owed() {
-                    done = done.and(self.put_speed_back(&id));
-                }
+                let mut owed = self.with_speeds();
+                owed.retain(|model| self.speeds_before.is_owed(model));
+                done = done.and(self.put_speeds_back(owed));
                 self.look = Look::Asked;
                 self.orders.push(Order::Look);
                 for key in self.keys() {

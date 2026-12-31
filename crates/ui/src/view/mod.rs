@@ -707,6 +707,12 @@ impl View {
             && self.mouse().is_some_and(has_own)
     }
 
+    /// And with it the speed that all mice have together.
+    pub fn resets_speed_of_all(&self) -> bool {
+        let is_so = |m: &MouseState| m.speed.is_for_all && m.speed.desktop_before.is_some();
+        self.can_reset_mouse() && self.mouse().is_some_and(is_so)
+    }
+
     /// Of the device on the page, inside a sentence.
     pub fn short_name(&self) -> String {
         let title = self.title();

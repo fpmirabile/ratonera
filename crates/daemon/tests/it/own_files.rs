@@ -266,7 +266,7 @@ fn adding_and_forgetting_lose_nothing() {
         .insert("acme".into(), [(DESKTOP, part)].into());
     let revision = t.core.state().revision;
     t.core.set_settings(revision, settings).unwrap();
-    t.core.desktop_speed(FIRST, Some(0.3));
+    t.core.desktop_speed(Some(FIRST), Some(0.3));
     t.core.set_desktop_speed(FIRST, -5).unwrap();
     t.core.forget_mouse(FIRST).unwrap();
     t.orders();
@@ -278,7 +278,7 @@ fn adding_and_forgetting_lose_nothing() {
     assert_eq!(t.mouse().speed.desktop_before, Some(3));
     // As the next service finds it.
     t = Test::on(t.dir);
-    t.core.desktop_speed(FIRST, Some(-0.5));
+    t.core.desktop_speed(Some(FIRST), Some(-0.5));
     assert_eq!(t.mouse().speed.desktop_before, Some(3));
     assert!(t.mouse().configured);
 }
@@ -489,12 +489,12 @@ fn what_was_written_by_hand_meanwhile() {
 fn settings_go_with_the_mouse() {
     let mut t = Test::new();
     t.change(MODEL);
-    t.core.desktop_speed(FIRST, Some(0.3));
+    t.core.desktop_speed(Some(FIRST), Some(0.3));
     t.core.set_desktop_speed(FIRST, -5).unwrap();
     let path = write(&t.devices(), &file("acme", "Acme"));
     // While the service does not run.
     t = Test::on(t.dir);
-    t.core.desktop_speed(FIRST, Some(-0.5));
+    t.core.desktop_speed(Some(FIRST), Some(-0.5));
     assert!(t.mouse().configured);
     assert_eq!(t.mouse().speed.desktop_before, Some(3));
     assert_eq!(t.models(), ["acme"]);
@@ -533,7 +533,7 @@ fn settings_find_a_mouse_whose_file_changed_meanwhile() {
         let (revision, mut settings) = t.core.settings();
         settings.change("acme", &DESKTOP).buttons = [("back".into(), Action::Disabled)].into();
         t.core.set_settings(revision, settings).unwrap();
-        t.core.desktop_speed(t.mouse().key, Some(0.3));
+        t.core.desktop_speed(Some(t.mouse().key), Some(0.3));
         t.core.set_desktop_speed(t.mouse().key, -5).unwrap();
         t = t.meanwhile(is_off, |t| {
             fs::remove_file(t.devices().join("acme.toml")).unwrap();
@@ -553,7 +553,7 @@ fn settings_find_a_mouse_whose_file_changed_meanwhile() {
         );
         let back = &t.core.settings().1.mice[MODEL][&DESKTOP].buttons;
         assert_eq!(back[&ButtonId::Linux(BTN_SIDE)], Action::Disabled);
-        t.core.desktop_speed(t.mouse().key, Some(-0.5));
+        t.core.desktop_speed(Some(t.mouse().key), Some(-0.5));
         assert_eq!(t.mouse().speed.desktop_before, Some(3));
 
         // Given back is given back, whatever the file is called afterwards.
@@ -1126,7 +1126,7 @@ fn an_empty_place_on_the_disk_makes_room_too() {
 #[test]
 fn the_old_speed_is_noted_only_under_the_new_name() {
     let mut t = Test::new();
-    t.core.desktop_speed(FIRST, Some(0.3));
+    t.core.desktop_speed(Some(FIRST), Some(0.3));
     t.core.set_desktop_speed(FIRST, -5).unwrap();
     write(&t.devices(), &file("acme", "Acme"));
     t.look();
@@ -1134,4 +1134,32 @@ fn the_old_speed_is_noted_only_under_the_new_name() {
     let names = speeds.map(|f| f.unwrap().file_name().into_string().unwrap());
     assert_eq!(names.collect::<Vec<_>>(), ["acme"]);
     assert_eq!(t.mouse().speed.desktop_before, Some(3));
+}
+
+/// Two of one model get their speed back, and a file gives them a name before both have it.
+#[test]
+fn a_speed_that_is_on_its_way_belongs_to_the_new_name_too() {
+    let mut t = Test::new();
+    let [one, other] = [1, 2].map(MouseKey);
+    let look = |t: &mut Test| {
+        let own = t.core.own_files(own_files::read_all(&t.devices()));
+        let sim = t.sim(&own);
+        t.core.seen(vec![sim.seen("1"), sim.seen("2")]);
+    };
+    look(&mut t);
+    for key in [one, other] {
+        t.core.desktop_speed(Some(key), Some(0.3));
+        t.core.set_desktop_speed(key, -5).unwrap();
+        t.core.speed_order_is_done(Some(key));
+    }
+    t.core.give_back_all().unwrap();
+    write(&t.devices(), &file("acme", "Acme"));
+    look(&mut t);
+    t.core.speed_order_is_done(Some(one));
+    t.core.desktop_speed(Some(one), Some(0.3));
+    let note = t.dir.0.join("state/speeds/acme");
+    assert!(note.exists(), "the other one does not have it yet");
+    t.core.speed_order_is_done(Some(other));
+    t.core.desktop_speed(Some(other), Some(0.3));
+    assert!(!note.exists());
 }

@@ -5,6 +5,7 @@
 //! it at the end. Facts about KWin 6.8.4 with their sources: agents/desktops.md; input
 //! devices: `src/backends/libinput/{connection,device}.{h,cpp}` of KWin.
 use super::{Focus, FocusSource, Late, Place, Window, known, next, owner, owners, pause};
+use crate::orders::speed::{Ask, Speed};
 use crate::orders::touchpad::{self, Change, Found, Id, Model, Reading, Setting};
 use ratonera_input::VIRTUAL_MOUSE;
 use ratonera_ipc::WhichTouchpad;
@@ -228,28 +229,6 @@ impl Object {
     }
 }
 
-/// What the service wants from `Pointers`.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Ask {
-    /// All mice, each with the name of its input node, like `event5`.
-    Mice(Vec<(MouseKey, String)>),
-    /// The second is our virtual mouse in place of the first. Gives it the same settings, now and
-    /// whenever one of them comes back. `None`: there is none any more.
-    SameAs(String, Option<String>),
-    /// From -1 to 1.
-    Speed(MouseKey, f64),
-    /// The person may have changed something in the settings of KDE.
-    Look,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum Speed {
-    /// From -1 to 1. `None` when it cannot be changed.
-    Is(MouseKey, Option<f64>),
-    /// Whether the desktop can do it at all.
-    CanChange(bool),
-}
-
 const DEVICES: Place = Place {
     service: KWIN,
     path: "/org/kde/KWin/InputDevice",
@@ -379,7 +358,11 @@ impl Pointers {
                         pointers.look_at(&real, &tell).await;
                     }
                 }
-                Event::Asked(Ask::Speed(key, speed)) => pointers.change(key, speed, &tell).await,
+                Event::Asked(Ask::Speed(Some(key), speed) | Ask::Back(Some(key), speed)) => {
+                    pointers.change(key, speed, &tell).await;
+                }
+                // Another desktop has that.
+                Event::Asked(Ask::Speed(None, _) | Ask::Back(None, _)) => {}
                 Event::Asked(Ask::Look) => pointers.look_at_all(&tell).await,
             }
         }
@@ -403,7 +386,7 @@ impl Pointers {
             return;
         };
         match self.speed(&real, twin.as_deref()).await {
-            Ok(speed) => tell(Speed::Is(key, speed)),
+            Ok(speed) => tell(Speed::Is(Some(key), speed)),
             Err(Late) => {
                 let again = pause(&self.bus, late).map(|pause| Instant::now() + pause);
                 self.late.extend(again.map(|at| (real, (late + 1, at))));
@@ -469,9 +452,11 @@ impl Pointers {
 
     async fn change(&mut self, key: MouseKey, speed: f64, tell: &(impl Fn(Speed) + Sync)) {
         let Some(name) = self.mice.get(&key).cloned() else {
-            return;
+            tell(Speed::Done(Some(key)));
+            return tell(Speed::Is(Some(key), None));
         };
         let _ = set(&self.bus, &name, ACCELERATION, &speed.into()).await;
+        tell(Speed::Done(Some(key)));
         // What it is now, whether that worked or not. The virtual mouse gets the same.
         self.look_at(&name, tell).await;
     }

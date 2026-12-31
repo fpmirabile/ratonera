@@ -4,6 +4,7 @@ use crate::shell::{self, Service, settings, until, use_it, when};
 use ratonera_daemon::core::Core;
 use ratonera_daemon::desktop::tray::Tray;
 use ratonera_daemon::host::Shared;
+use ratonera_daemon::orders::speed::SpeedKeeper;
 use ratonera_daemon::simulated::Simulated;
 use ratonera_daemon::store::Store;
 use ratonera_fakes::PrivateBus;
@@ -12,7 +13,7 @@ use ratonera_ipc::{Client, MouseState, Session, State, Why};
 use ratonera_model::clock::FakeClock;
 use ratonera_model::ipc::MouseKey;
 use ratonera_model::{
-    Action, BTN_SIDE, ButtonId, DpiSettings, Macro, MacroMode, MacroStep, ProfileId,
+    Action, BTN_SIDE, ButtonId, Buttons, DpiSettings, Macro, MacroMode, MacroStep, Path, ProfileId,
 };
 use ratonera_sim::hidpp::{Action as Sim, Battery};
 use ratonera_sim::temp;
@@ -235,8 +236,14 @@ fn the_speed_of_the_desktop() {
         Arc::new(FakeClock::default()),
         Store::new("/nowhere".as_ref(), "/nowhere".as_ref()),
     );
-    core.seen(vec![sim.seen("1")]);
-    core.desktop_speed(MouseKey(1), Some(0.3));
+    let mut seen = sim.seen("1");
+    // It has said what it can do.
+    seen.mouse.capabilities.buttons = Some(Buttons {
+        path: Path::Generic,
+        remappable: vec![],
+    });
+    core.seen(vec![seen]);
+    core.desktop_speed(Some(MouseKey(1)), Some(0.3));
     let bus = PrivateBus::start();
     let panel = Panel::start(&bus);
     let program = Program::start(&bus);
@@ -251,11 +258,22 @@ fn the_speed_of_the_desktop() {
     let menu = panel.menu();
     let names = ["Slow", "-5", "Default", "+5", "Fast"];
     assert_eq!(labels(menu.find("Pointer speed: +3").unwrap()), names);
-    host.with(|core| core.desktop_speed(MouseKey(1), Some(-0.5)));
+    host.with(|core| core.desktop_speed(Some(MouseKey(1)), Some(-0.5)));
     until("slower", || {
         panel.menu().find("Pointer speed: -5").is_some()
     });
     assert_eq!(marked(&panel.menu(), "Pointer speed: -5"), ["-5"]);
+    host.with(|core| {
+        core.speed_is_kept_by(SpeedKeeper::Gnome);
+        core.desktop_speed(None, Some(-0.5));
+    });
+    let all = "Pointer speed, all mice: -5";
+    until("whose it is", || panel.menu().find(all).is_some());
+    host.with(|core| {
+        core.speed_is_kept_by(SpeedKeeper::Kde);
+        core.desktop_speed(Some(MouseKey(1)), Some(-0.5));
+    });
+    until("its own", || panel.menu().find(all).is_none());
 
     // There is nowhere to note the speed of now, and no window that could say so.
     let said = Notifications::start(&bus);
@@ -322,16 +340,18 @@ fn a_click_on_an_old_menu_does_nothing_else() {
 #[test]
 fn opens_the_window() {
     let (mut systemd, mut panel) = (None, None);
-    let (mut service, _sim) = Service::start(|bus, _| {
+    let (mut service, _sim) = Service::with(vec![], |bus, _| {
         systemd = Some(Systemd::start(bus));
         panel = Some(Panel::start(bus));
+        // Whoever works on Ratonera may well have it in /usr/bin.
+        "/nowhere".into()
     });
     let client = service.client();
     let panel = panel.unwrap();
     until("the icon", || panel.icons() == 1);
     when(&client, "systemd", |s| s.starts_with_system.is_some());
     panel.activate(None);
-    // It is not installed here, and that is said.
+    // It is not there, and that is said.
     let state = when(&client, "the trouble", |s| !s.troubles.is_empty());
     let found = &state.troubles[0].found;
     let why = "ratonera-ui could not be started: there is no such app.";

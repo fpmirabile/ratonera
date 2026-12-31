@@ -50,7 +50,7 @@ pub trait World {
 }
 
 /// With a touchpad beside the two mice: one entry in `State::touchpads`, which is on, not changed by
-/// us, and has `off_with_mouse` set. It offers everything that its desktop has.
+/// us, and has `off_with_mouse` set if its desktop has that. It offers everything that its desktop has.
 pub trait TouchpadWorld: World {
     /// The person changes this in the desktop's own page. `None` leaves a setting alone.
     fn change_in_desktop(&self, touchpad: TouchpadKey, settings: TouchpadSettings);
@@ -64,6 +64,16 @@ pub trait TouchpadWorld: World {
     /// From now on the desktop leaves everything as it is when asked to change it, and says that
     /// all went well; or it does what it is asked again.
     fn takes_changes(&self, touchpad: TouchpadKey, takes: bool);
+
+    /// Whether the desktop can do without a touchpad while a mouse is connected. Then it is set so.
+    fn has_off_with_mouse(&self) -> bool {
+        true
+    }
+}
+
+/// The desktop has one pointer speed for all mice, which it can change.
+pub trait OneSpeedWorld: World {
+    fn unplug(&self, mouse: MouseKey);
 }
 
 /// Only so long when something is broken.
@@ -1508,6 +1518,34 @@ pub fn everything_is_put_back_at_once(world: impl World) {
     window.until("all as before", |s| s.mice.iter().all(is_own));
 }
 
+pub fn one_speed_for_all_mice(world: impl OneSpeedWorld) {
+    let window = client(&world);
+    let native = window.mouse(Path::Native);
+    let own = window.mouse(Path::Generic).speed;
+    assert!(own.is_for_all && native.speed.is_for_all);
+    assert_eq!(native.speed.desktop, None, "it has a DPI");
+    assert!(is_refused(window.set_desktop_speed(native.key, 5)));
+    assert_eq!(window.state().unwrap().changed_speed, ChangedSpeed::None);
+
+    let generic = window.mouse(Path::Generic).key;
+    window.set_desktop_speed(generic, 5).unwrap();
+    let what = "another speed";
+    window.until_mouse(generic, what, |m| m.speed.desktop == Some(5));
+    window.give_back(native.key).unwrap();
+    let now = window.state().unwrap();
+    assert_eq!(
+        now.changed_speed,
+        ChangedSpeed::OfAll,
+        "not that of this one"
+    );
+    // It stays for all others when that mouse has gone, and goes back without it.
+    world.unplug(generic);
+    let now = window.until("one mouse", |s| s.mice.len() == 1);
+    assert_eq!(now.changed_speed, ChangedSpeed::OfAll);
+    window.give_back_all().unwrap();
+    window.until("as before", |s| s.changed_speed == ChangedSpeed::None);
+}
+
 /// What a mouse does by itself, while a client watches.
 pub fn a_mouse_that_is_only_looked_at_can_be_watched(world: impl World) {
     let window = client(&world);
@@ -1618,7 +1656,8 @@ pub fn a_touchpad_is_shown_beside_the_mice(world: impl TouchpadWorld) {
     let state = window.state().unwrap();
     assert_eq!(state.no_touchpads, None);
     assert_eq!(state.mice.len(), 2);
-    assert!(touchpad.is_on && touchpad.off_with_mouse && !touchpad.not_taken);
+    assert!(touchpad.is_on && !touchpad.not_taken);
+    assert_eq!(touchpad.off_with_mouse, world.has_off_with_mouse());
     assert!(!touchpad.desktop.is_empty());
     assert_eq!(
         touchpad.name.is_empty(),
@@ -1810,7 +1849,8 @@ pub fn nothing_switches_a_touchpad_off(world: impl TouchpadWorld) {
         let now = window.state().unwrap().touchpads.remove(0);
         assert!(now.is_on && world.is_touchpad_on(own.key), "{what}");
         // Another way to be left without a pointer.
-        assert!(now.off_with_mouse, "the person's own: {what}");
+        let is_set = world.has_off_with_mouse();
+        assert_eq!(now.off_with_mouse, is_set, "the person's own: {what}");
         now
     };
     for wanted in speeds.chain(scroll_speeds).chain(switches) {
@@ -1928,6 +1968,19 @@ macro_rules! contract_tests {
         fn $name() {
             $crate::contract::$name($world);
         })*
+    };
+}
+
+/// Where the desktop has one pointer speed for all mice, with a [`OneSpeedWorld`].
+#[macro_export]
+macro_rules! one_speed_contract_tests {
+    ($world:expr) => {
+        $crate::contract_tests! { $world =>
+            the_speed_of_the_desktop
+            giving_back_restores_the_speed_of_the_desktop
+            everything_is_put_back_at_once
+            one_speed_for_all_mice
+        }
     };
 }
 

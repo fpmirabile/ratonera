@@ -396,7 +396,13 @@ impl View {
         let unlike = [Switch::Follow, Switch::TwoFingers];
         let mut ours = unlike.to_vec();
         ours.retain(|s| *s.of(&mut changed) == Some(false));
-        let kept = kept.map(|kept| with_changes(now, now, kept, TouchpadSettings::default()));
+        let kept = kept.map(|mut kept| {
+            // MATE can stop offering one meanwhile, and the service refuses that with all the others.
+            for switch in Switch::ALL.iter().filter(|s| !offered.contains(s)) {
+                *switch.of(&mut kept) = None;
+            }
+            with_changes(now, now, kept, TouchpadSettings::default())
+        });
         let ways = [
             kept.unwrap_or(now),
             without(&ours),

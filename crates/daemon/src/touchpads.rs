@@ -4,7 +4,7 @@
 //! What is asked for is shown at once. The desktop gets one change of a setting at a time; whatever
 //! is asked for until it has answered goes together into the next one.
 use crate::orders::touchpad::{
-    Ask, Change, Clicks, Found, Id, Keeper, Outcome, Reading, Said, Setting, Value,
+    Ask, Change, Clicks, Found, Id, Keeper, Outcome, Page, Reading, Said, Setting, Value,
 };
 use crate::store::{Note, Store};
 use ratonera_ipc::{Error, Result, SCROLL_SPEEDS, TouchpadSettings, TouchpadState, WhichTouchpad};
@@ -143,7 +143,7 @@ impl Touchpads {
     }
 
     /// The program with the settings of the desktop.
-    pub fn page(&self) -> Option<[&'static str; 2]> {
+    pub fn page(&self) -> Option<Page> {
         Some(self.all.first()?.keeper.page())
     }
 

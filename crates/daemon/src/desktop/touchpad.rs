@@ -5,34 +5,30 @@
 //! that it is on. Whoever adds a desktop keeps it so; `tests/it/touchpads.rs` looks at every write.
 //!
 //! `crate::touchpads` decides what is written.
-use super::{gsettings, kwin, next, owner, owners};
+use super::{BUDGIE, GNOME_SHELL, Here, MATE_SETTINGS, Owned, forward, gsettings, kwin};
 use crate::orders::touchpad::{Ask, Change, Found, Id, Keeper, Outcome, Reading, Said};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use zbus::{Connection, Message, MessageStream};
+use zbus::Connection;
 
-const KEEPERS: [Keeper; 3] = [Keeper::Kde, Keeper::Gnome, Keeper::Cinnamon];
+const KEEPERS: [Keeper; 4] = [Keeper::Kde, Keeper::Gnome, Keeper::Cinnamon, Keeper::Mate];
 
 /// Its name on the bus. Sources: `src/dbusinterface.cpp` of KWin, `src/main.c` of gnome-shell and of
-/// cinnamon.
+/// cinnamon, `mate-settings-daemon/main.c` of mate-settings-daemon.
 fn service(keeper: Keeper) -> &'static str {
     match keeper {
         Keeper::Kde => "org.kde.KWin",
-        Keeper::Gnome => "org.gnome.Shell",
+        Keeper::Gnome => GNOME_SHELL,
         Keeper::Cinnamon => "org.Cinnamon",
+        Keeper::Mate => MATE_SETTINGS,
     }
 }
 
-/// Budgie has the name of GNOME's shell too. Its own comes right after that one. Source:
-/// `src/wm/shim.vala` and `src/wm/wm.vala` of budgie-desktop 10.9.2.
-const BUDGIE: &str = "org.budgie_desktop.BudgieWM";
-
 enum Event {
     Asked(Ask),
-    /// Whether this name is there.
-    Owner(&'static str, bool),
+    Owner(Owned),
     /// Something may be different.
     Signal,
 }
@@ -42,8 +38,7 @@ struct Touchpads<T> {
     /// `PATH`
     path: String,
     found: Vec<Found>,
-    /// Names of desktops that have an owner.
-    here: BTreeSet<&'static str>,
+    here: Here,
     /// Those whose signals we get.
     followed: BTreeSet<Keeper>,
     /// An `Event::Signal` is on its way. One look is enough for all that has come until then.
@@ -69,22 +64,9 @@ pub async fn run(
     };
     // Everything in one queue, so that a change and a look never cross.
     let (events, mut arrived) = unbounded_channel();
-    let mut here = BTreeSet::new();
-    for name in KEEPERS.map(service).into_iter().chain([BUDGIE]) {
-        let Ok(changes) = owners(&bus, name).await else {
-            return tell(Said::Nobody);
-        };
-        forward(changes, &events, move |change| {
-            let now = change.body().deserialize::<(String, String, String)>();
-            Some(Event::Owner(
-                name,
-                now.is_ok_and(|(_, _, now)| !now.is_empty()),
-            ))
-        });
-        if owner(&bus, name).await.is_some() {
-            here.insert(name);
-        }
-    }
+    let Some(here) = Here::look(&bus, KEEPERS.map(service), &events, Event::Owner).await else {
+        return tell(Said::Nobody);
+    };
     let to = events.clone();
     tokio::spawn(async move {
         while let Some(ask) = asked.recv().await {
@@ -104,12 +86,8 @@ pub async fn run(
     touchpads.look().await;
     while let Some(event) = arrived.recv().await {
         match event {
-            Event::Owner(name, is_here) => {
-                if is_here {
-                    touchpads.here.insert(name);
-                } else {
-                    touchpads.here.remove(name);
-                }
+            Event::Owner(owned) => {
+                touchpads.here.changed(owned);
                 touchpads.look().await;
             }
             Event::Asked(Ask::Found(found)) => {
@@ -134,26 +112,10 @@ pub async fn run(
     }
 }
 
-fn forward(
-    mut signals: MessageStream,
-    to: &UnboundedSender<Event>,
-    event: impl Fn(&Message) -> Option<Event> + Send + 'static,
-) {
-    let to = to.clone();
-    tokio::spawn(async move {
-        while let Some(signal) = next(&mut signals).await {
-            if let Some(event) = event(&signal) {
-                let _ = to.send(event);
-            }
-        }
-    });
-}
-
 impl<T: Fn(Said) + Sync> Touchpads<T> {
     fn keeper(&self) -> Option<Keeper> {
-        let is_here = |keeper: &Keeper| self.here.contains(service(*keeper));
-        let keeper = KEEPERS.into_iter().find(is_here);
-        keeper.filter(|keeper| *keeper != Keeper::Gnome || !self.here.contains(BUDGIE))
+        let mut keepers = KEEPERS.into_iter();
+        keepers.find(|keeper| self.here.has(service(*keeper)))
     }
 
     async fn look(&mut self) {
@@ -168,7 +130,7 @@ impl<T: Fn(Said) + Sync> Touchpads<T> {
             if let Some(readings) = self.read(keeper).await {
                 return (self.tell)(Said::Read(keeper, readings));
             }
-        } else if self.here.contains(BUDGIE) {
+        } else if self.here.has(BUDGIE) {
             return (self.tell)(Said::AnotherDesktop);
         }
         (self.tell)(Said::Nobody);
@@ -178,7 +140,7 @@ impl<T: Fn(Said) + Sync> Touchpads<T> {
     async fn follow(&self, keeper: Keeper) {
         let signals = match keeper {
             Keeper::Kde => kwin::added(&self.bus).await,
-            Keeper::Gnome | Keeper::Cinnamon => gsettings::changes(&self.bus).await,
+            Keeper::Gnome | Keeper::Cinnamon | Keeper::Mate => gsettings::changes(&self.bus).await,
         };
         if let Ok(signals) = signals {
             let is_signalled = self.is_signalled.clone();
@@ -186,7 +148,9 @@ impl<T: Fn(Said) + Sync> Touchpads<T> {
                 let matters = match keeper {
                     // KWin often has a device a moment after Linux.
                     Keeper::Kde => true,
-                    Keeper::Gnome | Keeper::Cinnamon => gsettings::is_about(signal, keeper),
+                    Keeper::Gnome | Keeper::Cinnamon | Keeper::Mate => {
+                        gsettings::is_about(signal, gsettings::folder(keeper))
+                    }
                 };
                 let is_first = matters && !is_signalled.swap(true, Ordering::AcqRel);
                 is_first.then_some(Event::Signal)
@@ -197,7 +161,7 @@ impl<T: Fn(Said) + Sync> Touchpads<T> {
     async fn read(&self, keeper: Keeper) -> Option<Vec<Reading>> {
         match keeper {
             Keeper::Kde => kwin::read_touchpads(&self.bus, &self.found).await,
-            Keeper::Gnome | Keeper::Cinnamon => {
+            Keeper::Gnome | Keeper::Cinnamon | Keeper::Mate => {
                 let reading = gsettings::read(&self.path, keeper).await?;
                 Some(vec![reading])
             }
@@ -221,7 +185,7 @@ impl<T: Fn(Said) + Sync> Touchpads<T> {
                     // KWin does one thing after the other, so what it says next is true.
                     true
                 }
-                Keeper::Gnome | Keeper::Cinnamon => {
+                Keeper::Gnome | Keeper::Cinnamon | Keeper::Mate => {
                     gsettings::write(&self.path, keeper, change).await
                 }
             },

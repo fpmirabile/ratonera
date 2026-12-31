@@ -1,8 +1,9 @@
 //! Our side of KDE's window manager, against a made-up one.
 use crate::common::*;
 use crate::shell::until;
-use ratonera_daemon::desktop::kwin::{Ask, KWin, Pointers, Speed};
+use ratonera_daemon::desktop::kwin::{KWin, Pointers};
 use ratonera_daemon::desktop::{Focus, FocusSource, Window};
+use ratonera_daemon::orders::speed::{Ask, Speed};
 use ratonera_fakes::PrivateBus;
 use ratonera_fakes::desktop::{KWin as Fake, Kind, Pointer, Program};
 use ratonera_model::ipc::MouseKey;
@@ -10,16 +11,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc::unbounded_channel;
 
-type Said<T> = Arc<Mutex<Vec<T>>>;
+pub type Said<T> = Arc<Mutex<Vec<T>>>;
 
 /// Where a task tells, and what it has told.
-fn ear<T: Send + 'static>() -> (impl Fn(T) + Send + Sync + 'static, Said<T>) {
+pub fn ear<T: Send + 'static>() -> (impl Fn(T) + Send + Sync + 'static, Said<T>) {
     let said = Said::default();
     let to = said.clone();
     (move |what| to.lock().unwrap().push(what), said)
 }
 
-fn hears<T: PartialEq + std::fmt::Debug>(said: &Said<T>, what: &T) {
+pub fn hears<T: PartialEq + std::fmt::Debug>(said: &Said<T>, what: &T) {
     until(&format!("{what:?}"), || said.lock().unwrap().contains(what));
     said.lock().unwrap().clear();
 }
@@ -44,7 +45,7 @@ fn follow(bus: &PrivateBus, patience: Duration) -> Follows {
     Follows { us, said, _dir }
 }
 
-fn window(class: &str, desktop_file: &str, pid: Option<u32>) -> Focus {
+pub fn window(class: &str, desktop_file: &str, pid: Option<u32>) -> Focus {
     Focus::Front(Some(Window {
         class: class.into(),
         desktop_file: desktop_file.into(),
@@ -155,18 +156,18 @@ fn the_virtual_mouse_feels_like_the_real_one() {
     us.spawn(Pointers::run(us.bus.clone(), asked, tell));
     let key = MouseKey(1);
     ask.send(Ask::Mice(vec![(key, REAL.into())])).unwrap();
-    hears(&said, &Speed::Is(key, Some(-0.4)));
+    hears(&said, &Speed::Is(Some(key), Some(-0.4)));
 
     // KWin notices the virtual mouse after we have made it.
     ask.send(Ask::SameAs(REAL.into(), Some(VIRTUAL.into())))
         .unwrap();
-    hears(&said, &Speed::Is(key, Some(-0.4)));
+    hears(&said, &Speed::Is(Some(key), Some(-0.4)));
     kwin.plug(VIRTUAL, OURS, Pointer::default());
     until("the same settings", || kwin.pointer(VIRTUAL) == mine);
 
     // And now a change by the person, for both.
-    ask.send(Ask::Speed(key, 0.7)).unwrap();
-    hears(&said, &Speed::Is(key, Some(0.7)));
+    ask.send(Ask::Speed(Some(key), 0.7)).unwrap();
+    hears(&said, &Speed::Is(Some(key), Some(0.7)));
     assert_eq!(
         (kwin.pointer(REAL).speed, kwin.pointer(VIRTUAL).speed),
         (0.7, 0.7)
@@ -174,8 +175,8 @@ fn the_virtual_mouse_feels_like_the_real_one() {
 
     // Ours goes, and nothing is changed under its number any more.
     ask.send(Ask::SameAs(REAL.into(), None)).unwrap();
-    ask.send(Ask::Speed(key, 0.2)).unwrap();
-    hears(&said, &Speed::Is(key, Some(0.2)));
+    ask.send(Ask::Speed(Some(key), 0.2)).unwrap();
+    hears(&said, &Speed::Is(Some(key), Some(0.2)));
     assert_eq!(kwin.pointer(VIRTUAL).speed, 0.7);
     ask.send(Ask::SameAs(REAL.into(), Some(VIRTUAL.into())))
         .unwrap();
@@ -191,9 +192,11 @@ fn the_virtual_mouse_feels_like_the_real_one() {
         kwin.pointer(VIRTUAL) == kwin.pointer(REAL)
     });
 
-    // It is unplugged: nothing is known of it any more.
+    // It is unplugged: nothing is known of it any more, and whoever quits waits for this answer.
     ask.send(Ask::Mice(vec![])).unwrap();
-    ask.send(Ask::Speed(key, 0.1)).unwrap();
+    ask.send(Ask::Speed(Some(key), 0.1)).unwrap();
+    let answer = [Speed::Done(Some(key)), Speed::Is(Some(key), None)];
+    until("the answer", || said.lock().unwrap().ends_with(&answer));
     drop(kwin);
     hears(&said, &Speed::CanChange(false));
 }
@@ -211,10 +214,10 @@ fn a_change_in_kde_counts_for_both() {
     us.spawn(Pointers::run(us.bus.clone(), asked, tell));
     let key = MouseKey(1);
     ask.send(Ask::Mice(vec![(key, REAL.into())])).unwrap();
-    hears(&said, &Speed::Is(key, Some(0.0)));
+    hears(&said, &Speed::Is(Some(key), Some(0.0)));
     ask.send(Ask::SameAs(REAL.into(), Some(VIRTUAL.into())))
         .unwrap();
-    hears(&said, &Speed::Is(key, Some(0.0)));
+    hears(&said, &Speed::Is(Some(key), Some(0.0)));
     for (changed, other, speed) in [
         (REAL, VIRTUAL, 0.3),
         (VIRTUAL, REAL, -0.6),
@@ -222,7 +225,7 @@ fn a_change_in_kde_counts_for_both() {
     ] {
         kwin.change_pointer(changed, |p| p.speed = speed);
         ask.send(Ask::Look).unwrap();
-        hears(&said, &Speed::Is(key, Some(speed)));
+        hears(&said, &Speed::Is(Some(key), Some(speed)));
         assert_eq!(kwin.pointer(other).speed, speed);
         assert_eq!(kwin.pointer(changed).speed, speed);
     }
@@ -268,14 +271,14 @@ fn another_device_gets_the_number_of_the_virtual_mouse() {
     said.lock().unwrap().clear();
     kwin.plug(VIRTUAL, "Another mouse", its_own.clone());
     // Before anybody has looked for mice, and afterwards.
-    ask.send(Ask::Speed(first, 0.3)).unwrap();
-    hears(&said, &Speed::Is(first, Some(0.3)));
+    ask.send(Ask::Speed(Some(first), 0.3)).unwrap();
+    hears(&said, &Speed::Is(Some(first), Some(0.3)));
     assert_eq!(kwin.pointer(VIRTUAL), its_own);
     let mice = vec![(first, REAL.into()), (second, VIRTUAL.into())];
     ask.send(Ask::Mice(mice)).unwrap();
-    hears(&said, &Speed::Is(second, Some(0.9)));
-    ask.send(Ask::Speed(first, 0.5)).unwrap();
-    hears(&said, &Speed::Is(first, Some(0.5)));
+    hears(&said, &Speed::Is(Some(second), Some(0.9)));
+    ask.send(Ask::Speed(Some(first), 0.5)).unwrap();
+    hears(&said, &Speed::Is(Some(first), Some(0.5)));
     assert_eq!(kwin.pointer(VIRTUAL), its_own);
 }
 

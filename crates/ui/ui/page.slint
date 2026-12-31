@@ -157,6 +157,8 @@ export global Page {
     in property <bool> has-speed;
     // In DPI, or that of the desktop.
     in property <bool> is-dpi;
+    // The desktop has one for all mice.
+    in property <bool> speed-is-for-all;
     in property <string> speed;
     in property <float> speed-place;
     in property <[Tick]> steps;
@@ -430,9 +432,13 @@ export global Page {
     in property <string> file-said;
     in property <bool> file-failed;
     in property <bool> can-put-all-back;
+    // Also the speed that all mice have together.
+    in property <bool> puts-speed-of-all-back;
     callback put-all-back();
     // On its own page
     in property <bool> can-reset-mouse;
+    // Also the speed that all mice have together.
+    in property <bool> resets-speed-of-all;
     // In a sentence.
     in property <string> short-name;
     callback reset-mouse();

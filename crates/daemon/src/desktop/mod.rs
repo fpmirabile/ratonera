@@ -6,12 +6,14 @@
 //! waits for the person. Only `gsettings` starts one, for a moment, and `start` those that the
 //! person asks for.
 pub mod apps;
+pub mod gnome;
 mod gsettings;
 pub mod hold_key;
 pub mod kwin;
 pub mod kwin_file;
 pub mod screen;
 pub mod session;
+pub mod speed;
 pub mod start;
 pub mod touchpad;
 pub mod tray;
@@ -20,22 +22,23 @@ pub mod x11;
 
 use ratonera_model::clock::Time;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::future::{Future, poll_fn};
 use std::io;
 use std::path::Path;
 use std::pin::{Pin, pin};
 use std::time::Duration;
 use tokio::net::UnixStream;
+use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::timeout;
 use zbus::Connection;
 use zbus::export::futures_core::Stream;
 use zbus::names::BusName;
 use zbus::proxy::{Builder, CacheProperties, MethodFlags, Proxy};
 use zbus::zvariant::{DynamicDeserialize, DynamicType, Value};
-use zbus::{MatchRule, MessageStream};
+use zbus::{MatchRule, Message, MessageStream};
 
-/// The window in front, as the desktop describes it. Its title is never asked for.
+/// The window in front, as the desktop describes it. Its title is never kept or passed on.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Window {
     pub class: String,
@@ -45,8 +48,8 @@ pub struct Window {
 }
 
 /// Knows which window is in front on one kind of desktop. KWin is looked for on the bus, and at the
-/// same time Wayland or X11 on its socket. On X11 KWin is found both ways. Both then give a window the
-/// same names, so nothing happens twice.
+/// same time Wayland or X11 on its socket, and with Wayland GNOME on the bus. On X11 KWin is found
+/// both ways. Both then give a window the same names, so nothing happens twice.
 pub trait FocusSource: Send + 'static {
     /// Until the desktop is gone for good, or for ever. `tell` waits for nothing.
     fn run(self, tell: impl Fn(Focus) + Send + Sync + 'static) -> impl Future<Output = ()> + Send;
@@ -82,10 +85,16 @@ const RETURNS: Duration = Duration::from_secs(10);
 const NO_FOCUS: &str = "Profiles cannot switch automatically on this desktop";
 const SILENT: &str = "Profiles cannot switch automatically: KDE does not tell which app is active";
 
-/// What the sources have said so far: KWin, and wlroots or X11.
+/// Who can say it. The numbers for `Sources`.
+pub const KWIN: usize = 0;
+/// wlroots or X11.
+pub const DISPLAY: usize = 1;
+pub const GNOME: usize = 2;
+
+/// What the sources have said so far.
 #[derive(Default)]
 pub struct Sources {
-    last: [Option<Focus>; 2],
+    last: [Option<Focus>; 3],
     /// One that worked has stopped: say so at this time.
     doubt: Option<Time>,
     is_told: bool,
@@ -302,8 +311,85 @@ async fn owners(bus: &Connection, name: &str) -> zbus::Result<MessageStream> {
     MessageStream::for_match_rule(rule, bus, None).await
 }
 
+/// Sends what `event` makes of each of these signals, until the bus is gone.
+fn forward<E: Send + 'static>(
+    signals: MessageStream,
+    to: &UnboundedSender<E>,
+    event: impl Fn(&Message) -> Option<E> + Send + 'static,
+) {
+    let to = to.clone();
+    hear(
+        signals,
+        Box::new(move |signal| {
+            if let Some(event) = event(signal) {
+                let _ = to.send(event);
+            }
+        }),
+    );
+}
+
+/// Apart and with a `Box`: each kind of future that is spawned makes the program 4 KB larger.
+fn hear(mut signals: MessageStream, each: Box<dyn Fn(&Message) + Send>) {
+    tokio::spawn(async move {
+        while let Some(signal) = next(&mut signals).await {
+            each(&signal);
+        }
+    });
+}
+
+const GNOME_SHELL: &str = "org.gnome.Shell";
+const MATE_SETTINGS: &str = "org.mate.SettingsDaemon";
+/// Budgie has the name of GNOME's shell too. Its own comes right after that one. Source:
+/// `src/wm/shim.vala` and `src/wm/wm.vala` of budgie-desktop 10.9.2.
+const BUDGIE: &str = "org.budgie_desktop.BudgieWM";
+
+/// Which of some desktops are there, by their names on the bus.
+struct Here(BTreeSet<&'static str>);
+
+/// Somebody has this name now, or nobody.
+struct Owned {
+    name: &'static str,
+    is_here: bool,
+}
+
+impl Here {
+    /// Those that are there now. What comes and goes from now on is sent, for `changed`. `None` if the
+    /// bus is gone.
+    async fn look<E: Send + 'static>(
+        bus: &Connection,
+        names: impl IntoIterator<Item = &'static str>,
+        to: &UnboundedSender<E>,
+        event: fn(Owned) -> E,
+    ) -> Option<Self> {
+        let mut here = BTreeSet::new();
+        for name in names.into_iter().chain([BUDGIE]) {
+            let changes = owners(bus, name).await.ok()?;
+            forward(changes, to, move |change| {
+                let now = change.body().deserialize::<(String, String, String)>();
+                let is_here = now.is_ok_and(|(_, _, now)| !now.is_empty());
+                Some(event(Owned { name, is_here }))
+            });
+            if owner(bus, name).await.is_some() {
+                here.insert(name);
+            }
+        }
+        Some(Here(here))
+    }
+
+    fn changed(&mut self, Owned { name, is_here }: Owned) {
+        match is_here {
+            true => self.0.insert(name),
+            false => self.0.remove(name),
+        };
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.0.contains(name) && (name != GNOME_SHELL || !self.0.contains(BUDGIE))
+    }
+}
+
 /// `None` once the bus is gone.
-async fn next(stream: &mut MessageStream) -> Option<zbus::Message> {
+async fn next(stream: &mut MessageStream) -> Option<Message> {
     let next = poll_fn(|cx| Pin::new(&mut *stream).poll_next(cx)).await;
     next?.ok()
 }
@@ -316,24 +402,25 @@ mod tests {
     fn says_once_that_nobody_knows() {
         let at = Time::from_secs;
         let mut sources = Sources::default();
-        sources.said(1, Focus::NotHere, at(0));
+        sources.said(DISPLAY, Focus::NotHere, at(0));
+        sources.said(GNOME, Focus::NotHere, at(0));
         // KWin has not answered yet.
         assert_eq!(sources.trouble(at(0)), None);
-        sources.said(0, Focus::NotHere, at(1));
+        sources.said(KWIN, Focus::NotHere, at(1));
         assert_eq!(sources.trouble(at(1)), Some(NO_FOCUS));
         assert_eq!(sources.trouble(at(2)), None);
         // KWin starts, crashes, and is back before anybody has noticed.
-        sources.said(0, Focus::Works, at(10));
-        sources.said(0, Focus::NotHere, at(20));
+        sources.said(KWIN, Focus::Works, at(10));
+        sources.said(KWIN, Focus::NotHere, at(20));
         assert_eq!(
             (sources.trouble(at(29)), sources.deadline()),
             (None, Some(at(30)))
         );
-        sources.said(0, Focus::Works, at(29));
+        sources.said(KWIN, Focus::Works, at(29));
         assert_eq!((sources.trouble(at(40)), sources.deadline()), (None, None));
         // This time it does not work any more.
-        sources.said(0, Focus::NotHere, at(50));
-        sources.said(0, Focus::Silent, at(51));
+        sources.said(KWIN, Focus::NotHere, at(50));
+        sources.said(KWIN, Focus::Silent, at(51));
         assert_eq!(sources.trouble(at(59)), None);
         assert_eq!(sources.trouble(at(60)), Some(SILENT));
         assert_eq!((sources.trouble(at(61)), sources.deadline()), (None, None));
@@ -344,21 +431,23 @@ mod tests {
     fn one_ends_while_the_other_goes_on() {
         let at = Time::from_secs;
         let mut sources = Sources::default();
-        sources.said(1, Focus::Works, at(0));
-        sources.said(0, Focus::Works, at(1));
-        sources.said(0, Focus::NotHere, at(2));
+        sources.said(GNOME, Focus::NotHere, at(0));
+        sources.said(DISPLAY, Focus::Works, at(0));
+        sources.said(KWIN, Focus::Works, at(1));
+        sources.said(KWIN, Focus::NotHere, at(2));
         assert_eq!((sources.trouble(at(2)), sources.deadline()), (None, None));
         // Now the other one too.
-        sources.said(1, Focus::NotHere, at(20));
+        sources.said(DISPLAY, Focus::NotHere, at(20));
         assert_eq!(sources.deadline(), Some(at(30)));
         assert_eq!(sources.trouble(at(30)), Some(NO_FOCUS));
 
         // The other one has not said anything yet.
         let mut sources = Sources::default();
-        sources.said(0, Focus::Works, at(1));
-        sources.said(0, Focus::NotHere, at(2));
+        sources.said(GNOME, Focus::NotHere, at(0));
+        sources.said(KWIN, Focus::Works, at(1));
+        sources.said(KWIN, Focus::NotHere, at(2));
         assert_eq!((sources.trouble(at(12)), sources.deadline()), (None, None));
-        sources.said(1, Focus::NotHere, at(13));
+        sources.said(DISPLAY, Focus::NotHere, at(13));
         assert_eq!(sources.trouble(at(13)), Some(NO_FOCUS));
     }
 }

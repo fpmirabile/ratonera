@@ -12,7 +12,12 @@ pub enum Keeper {
     #[serde(rename = "GNOME")]
     Gnome,
     Cinnamon,
+    #[serde(rename = "MATE")]
+    Mate,
 }
+
+/// A program, and what it is told.
+pub type Page = (&'static str, &'static [&'static str]);
 
 impl Keeper {
     /// For people.
@@ -21,16 +26,18 @@ impl Keeper {
             Keeper::Kde => "KDE",
             Keeper::Gnome => "GNOME",
             Keeper::Cinnamon => "Cinnamon",
+            Keeper::Mate => "MATE",
         }
     }
 
-    /// The program, and what it is told, to open its own page for touchpads. Sources: the
-    /// `.desktop` files of these pages.
-    pub fn page(self) -> [&'static str; 2] {
+    /// To open its own page for touchpads. Sources: the `.desktop` files of these pages.
+    pub fn page(self) -> Page {
         match self {
-            Keeper::Kde => ["systemsettings", "kcm_touchpad"],
-            Keeper::Gnome => ["gnome-control-center", "mouse"],
-            Keeper::Cinnamon => ["cinnamon-settings", "mouse"],
+            Keeper::Kde => ("systemsettings", &["kcm_touchpad"]),
+            Keeper::Gnome => ("gnome-control-center", &["mouse"]),
+            Keeper::Cinnamon => ("cinnamon-settings", &["mouse"]),
+            // Its option for a page does not know the one for touchpads (`agents/touchpads.md`).
+            Keeper::Mate => ("mate-mouse-properties", &[]),
         }
     }
 }
@@ -49,7 +56,8 @@ pub enum Setting {
     TwoFingerRightClick,
 }
 
-/// What makes a press the right click, in the words of GNOME and Cinnamon.
+/// What makes a press the right click, in the words of GNOME and Cinnamon. MATE has
+/// the last two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Clicks {

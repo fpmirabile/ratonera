@@ -710,6 +710,7 @@ impl App {
         page.set_battery(charge(view.battery()));
         page.set_profile_menu_is_open(view.has_profile_menu());
         page.set_can_reset_mouse(view.can_reset_mouse());
+        page.set_resets_speed_of_all(view.resets_speed_of_all());
         page.set_short_name(view.short_name().into());
         let tabs = view.tabs();
         let here = tabs.iter().position(|t| *t == view.tab());
@@ -800,6 +801,7 @@ impl App {
         let why = logs.and_then(|l| l.as_ref().err());
         page.set_no_logs(why.map_or("", |why| why).into());
         page.set_can_put_all_back(view.can_put_all_back());
+        page.set_puts_speed_of_all_back(view.puts_speed_of_all_back());
         self.show_one_file(page, view);
     }
 
@@ -884,6 +886,7 @@ impl App {
         };
         let (steps, scale) = speed.labels(self.ruler.get());
         page.set_is_dpi(self.view.borrow().has_dpi_ruler());
+        page.set_speed_is_for_all(self.view.borrow().is_speed_for_all());
         page.set_speed(speed.text.into());
         page.set_speed_place(speed.place);
         let tick = |t: Tick| window::Tick {

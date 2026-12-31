@@ -36,12 +36,27 @@ pub struct State {
     pub is_new: bool,
     /// Somebody has asked for `Fix::LookAgain`, and not all devices have been looked for since.
     pub is_looking: bool,
+    /// A pointer speed of ours that is still on the desktop, also when no mouse is connected.
+    /// `Session::give_back_all` takes it back.
+    pub changed_speed: ChangedSpeed,
     /// Why profiles cannot follow the program in front here, in plain words. `None`: they can.
     pub no_automatic_profiles: Option<String>,
     /// How it is with the key that is held for the second actions.
     pub key_to_hold: KeyToHold,
     /// What concerns no single mouse, or one that is not connected.
     pub troubles: Vec<Trouble>,
+}
+
+/// See `State::changed_speed`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangedSpeed {
+    #[default]
+    None,
+    /// Of single mice, which may not be connected, or on another desktop that the person uses too.
+    OfSome,
+    /// The one that all mice have together here.
+    OfAll,
 }
 
 /// What the desktop says about the keys of `Profile::hold_key`. Only the desktop can tell when one is
@@ -231,6 +246,9 @@ pub struct Speed {
     /// `None`: Ratonera has not changed it. With this or with `configured` there is something to
     /// put back.
     pub desktop_before: Option<i8>,
+    /// The desktop has only one speed, so a change counts for every mouse, and giving back one of those
+    /// that offer it gives it back for all. A mouse with a DPI to change does not offer it then.
+    pub is_for_all: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -268,7 +286,7 @@ pub struct TouchpadState {
     /// As the desktop has it, only to tell two of a kind apart. Empty with `WhichTouchpad::All`.
     pub name: String,
     /// Who keeps the settings, for sentences such as "KDE keeps these settings" and "More in KDE's
-    /// settings": "KDE", "GNOME", "Cinnamon".
+    /// settings": "KDE", "GNOME", "Cinnamon", "MATE".
     pub desktop: String,
     /// False: the person switched it off, in the desktop or with its key. `Fix::TouchpadOn` helps.
     pub is_on: bool,
@@ -290,7 +308,7 @@ pub struct TouchpadState {
 pub enum WhichTouchpad {
     BuiltIn,
     External,
-    /// The desktop has one set of settings for every touchpad, as GNOME and Cinnamon do. Then this
+    /// The desktop has one set of settings for every touchpad, as all but KDE have. Then this
     /// is the only one in the list, however many there are.
     All,
 }

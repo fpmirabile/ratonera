@@ -97,13 +97,14 @@ Seen on a real KDE Plasma with Wayland, with earlier states of the program: inst
 |---|---|---|---|---|---|---|---|
 | Session | Wayland | X11 | X11 | X11 | Wayland | Wayland | X11 |
 | `install.sh`, window, a reassigned button, native buttons after "Quit" | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Profile follows the window in front | No | Yes | Yes | Yes | Yes | Yes | Yes |
+| Profile follows the window in front | With "Focused Window D-Bus" 12, not without it | Yes | Yes | Yes | Yes | Yes | Yes |
 | Starts at login, once, and not when switched off | Yes | Yes | Yes | Yes | With the line | Yes | With the line |
 | Icon | With AppIndicator | Yes | Yes | Yes | Yes, without a menu | In Waybar | Not shown by i3bar |
-| Touchpad settings | Yes | Yes | No | No | No | No | No |
+| Touchpad settings | Yes | Yes | No | Yes | No | No | No |
+| Pointer speed | Yes, for all mice | Yes, for all mice | No | Yes, for all mice | No | No | No |
 | After uninstalling | No access, file or folder is left, only the person's own settings and the older ones | the same | the same | the same | the same | the same | the same |
 
-Also there: `kill -9` of the service on GNOME, with a new one 4 s later. Taking the access back on Debian 12 with systemd 252, without a desktop, for `reload-rules.sh` and the scripts of the `.deb`; those of the Arch package on Arch. The script also interrupted by signals, on Debian 12. GNOME 43 on Debian 12: it leaves our file for autostart alone, and systemd starts the service once. i3 with a service that needs 7 s to end after a new login: the next one takes over.
+Also there, GNOME with that extension: Wayland and X11 windows, switched off and on, locked and unlocked, a window that closed behind the lock, one that opened behind the overview, a new login; no wake-up in 20 s, and no title in the journal or our files. The pointer speed on GNOME, Cinnamon and MATE: measured in pixels at the slowest, middle and fastest value, changed on both sides, `kill -9` with the speed changed, given back with and without a value that the person had chosen, two mice at once and a new login on GNOME, "Reset all mice" with the mouse unplugged, a speed that the person set since, quitting right after a reset; no wake-up in 15 s. `kill -9` of the service on GNOME, with a new one 4 s later. The touchpad settings on MATE, with two made-up touchpads, one of them built in: each setting from Ratonera and from MATE, read in the X server, in dconf and on MATE's page; "Mac-style touchpad" on and off; `kill -9` with five settings changed; given back, also what the person had set since, with nothing left in dconf of what was never chosen; changed while the touchpad was off; turned on with `ratonera touchpad on`; no wake-up in 20 s. Taking the access back on Debian 12 with systemd 252, without a desktop, for `reload-rules.sh` and the scripts of the `.deb`; those of the Arch package on Arch. The script also interrupted by signals, on Debian 12. GNOME 43 on Debian 12: it leaves our file for autostart alone, and systemd starts the service once. i3 with a service that needs 7 s to end after a new login: the next one takes over.
 Not tried there: games, sleep and lock, two screens, scaling, unplugging, macros, "Drag to scroll", other distributions with a desktop.
 
 Open, and welcome as a report from whoever has one:
@@ -133,4 +134,4 @@ Seen in containers, with the commands of the README: the real packages install, 
 | L2 | Is a change in the desktop's page seen at once, without a click in Ratonera? | The new value is there within a second |
 | L3 | Switch the touchpad off with its key, then `ratonera touchpad on`; the same with "Turn on" | It works again both times |
 | L4 | Turn on the desktop's "off while a mouse is connected", reassign a button of a mouse, then unplug mouse and receiver with the service running | The touchpad works: our virtual mouse does not count as one |
-| L5 | On GNOME and Cinnamon: does it all work when the service runs from its systemd unit, which has `NoNewPrivileges`? How long does one change take? | L1 to L3 pass; no longer than a blink |
+| L5 | On GNOME, Cinnamon and MATE: does it all work when the service runs from its systemd unit, which has `NoNewPrivileges`? How long does one change take? | L1 to L3 pass; no longer than a blink |

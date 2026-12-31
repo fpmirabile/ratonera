@@ -1,5 +1,5 @@
-//! GNOME and Cinnamon as far as their touchpads go: a name on a private bus, `gsettings.sh` as the
-//! program `gsettings`, and what dconf says.
+//! GNOME, Cinnamon and MATE as far as their settings of touchpads and mice go: a name on a private bus,
+//! `gsettings.sh` as the program `gsettings`, and what dconf says.
 use crate::PrivateBus;
 use crate::desktop::{Program, assert_none_switches_off};
 use std::fs;
@@ -9,15 +9,38 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::thread::JoinHandle;
 
-/// GNOME or Cinnamon, with a made-up program `gsettings` in a folder of its own.
+/// One of them, with a made-up program `gsettings` in a folder of its own.
 pub struct Gnome {
     program: Program,
     folder: PathBuf,
-    schema: String,
+    /// Of its touchpads: the schema, where dconf has it, and the key that can switch them off.
+    touchpad: [&'static str; 3],
+    /// Of its mice: the schema, where dconf has it, and the key with the speed.
+    mouse: [&'static str; 3],
     /// Tells of every change that the made-up program makes, like the real dconf. Source: `Notify`
     /// in `service/dconf-writer.c` of dconf 51.0, and nothing if the value was there already.
     dconf: Option<JoinHandle<()>>,
 }
+
+const KEYS: [(&str, &str); 7] = [
+    ("click-method", "'fingers'"),
+    ("disable-while-typing", "true"),
+    ("natural-scroll", "true"),
+    ("scroll-speed", "1.0"),
+    ("send-events", "'enabled'"),
+    ("speed", "0.0"),
+    ("tap-to-click", "true"),
+];
+/// Those of 1.28.0 that have to do with what we offer.
+const MATE_KEYS: [(&str, &str); 7] = [
+    ("disable-while-typing", "false"),
+    ("motion-acceleration", "-1.0"),
+    ("natural-scroll", "false"),
+    ("tap-to-click", "false"),
+    ("three-finger-click", "0"),
+    ("touchpad-enabled", "true"),
+    ("two-finger-click", "0"),
+];
 
 /// A pipe with a name. Open for both, so that neither end waits for the other or sees it end.
 fn pipe(path: &PathBuf) -> File {
@@ -34,47 +57,89 @@ fn notify(from: &Program, key: &str) -> zbus::Result<()> {
 
 impl Gnome {
     pub fn start(bus: &PrivateBus) -> Self {
-        Self::with(bus, "org.gnome.Shell", "org.gnome.desktop")
+        let mouse = [
+            "org.gnome.desktop.peripherals.mouse",
+            "/org/gnome/desktop/peripherals/mouse/",
+            "speed",
+        ];
+        let touchpad = [
+            "org.gnome.desktop.peripherals.touchpad",
+            "/org/gnome/desktop/peripherals/touchpad/",
+            "send-events",
+        ];
+        Self::with(bus, "org.gnome.Shell", (touchpad, &KEYS), (mouse, "0.0"))
     }
 
     pub fn cinnamon(bus: &PrivateBus) -> Self {
-        Self::with(bus, "org.Cinnamon", "org.cinnamon.desktop")
+        let mouse = [
+            "org.cinnamon.desktop.peripherals.mouse",
+            "/org/cinnamon/desktop/peripherals/mouse/",
+            "speed",
+        ];
+        let touchpad = [
+            "org.cinnamon.desktop.peripherals.touchpad",
+            "/org/cinnamon/desktop/peripherals/touchpad/",
+            "send-events",
+        ];
+        Self::with(bus, "org.Cinnamon", (touchpad, &KEYS), (mouse, "0.0"))
     }
 
-    /// With the defaults of the real schema, except that it is off with a mouse.
-    fn with(bus: &PrivateBus, name: &str, schemas: &str) -> Self {
+    pub fn mate(bus: &PrivateBus) -> Self {
+        let mouse = [
+            "org.mate.peripherals-mouse",
+            "/org/mate/desktop/peripherals/mouse/",
+            "motion-acceleration",
+        ];
+        let touchpad = [
+            "org.mate.peripherals-touchpad",
+            "/org/mate/desktop/peripherals/touchpad/",
+            "touchpad-enabled",
+        ];
+        let name = "org.mate.SettingsDaemon";
+        Self::with(bus, name, (touchpad, &MATE_KEYS), (mouse, "-1.0"))
+    }
+
+    /// With the defaults of the real schemas, except that a touchpad is off with a mouse where there is
+    /// such a choice. `keys`: those of its touchpads.
+    fn with(
+        bus: &PrivateBus,
+        name: &str,
+        (touchpad, keys): ([&'static str; 3], &[(&str, &str)]),
+        (mouse, speed): ([&'static str; 3], &str),
+    ) -> Self {
         let mut gnome = Gnome {
             program: Program::start(bus).has_the_name(name),
             folder: ratonera_sim::temp::folder("gnome"),
-            schema: format!("{schemas}.peripherals.touchpad"),
+            touchpad,
+            mouse,
             dconf: None,
         };
         let root = &gnome.folder;
-        for folder in ["bin", "now", "default"] {
-            fs::create_dir_all(root.join(folder)).unwrap();
+        let (touchpads, mice) = (gnome.schema(touchpad[0]), gnome.schema(mouse[0]));
+        fs::create_dir_all(root.join("bin")).unwrap();
+        for folder in ["now", "default"] {
+            fs::create_dir_all(touchpads.join(folder)).unwrap();
+            fs::create_dir_all(mice.join(folder)).unwrap();
         }
         let script = concat!(env!("CARGO_MANIFEST_DIR"), "/src/gsettings.sh");
         std::os::unix::fs::symlink(script, root.join("bin/gsettings")).unwrap();
-        fs::write(root.join("schema"), format!("{}\n", gnome.schema)).unwrap();
-        for (key, value) in [
-            ("click-method", "'fingers'"),
-            ("disable-while-typing", "true"),
-            ("natural-scroll", "true"),
-            ("scroll-speed", "1.0"),
-            ("send-events", "'enabled'"),
-            ("speed", "0.0"),
-            ("tap-to-click", "true"),
-        ] {
-            fs::write(root.join("default").join(key), format!("{value}\n")).unwrap();
+        for (key, value) in keys {
+            fs::write(touchpads.join("default").join(key), format!("{value}\n")).unwrap();
             gnome.write(key, value);
         }
-        gnome.write("send-events", "'disabled-on-external-mouse'");
+        fs::write(mice.join("default").join(mouse[2]), format!("{speed}\n")).unwrap();
+        gnome.write_speed(speed);
+        if keys == KEYS {
+            gnome.write("send-events", "'disabled-on-external-mouse'");
+        }
         let changed = BufReader::new(pipe(&root.join("changed")));
-        let folder = format!("/{}/", gnome.schema.replace('.', "/"));
         let dconf = Program::start(bus);
         gnome.dconf = Some(std::thread::spawn(move || {
             let keys = changed.lines().map(Result::unwrap);
             for key in keys.take_while(|key| !key.is_empty()) {
+                let (schema, key) = key.split_once(' ').unwrap();
+                let is_mouse = schema == mouse[0];
+                let folder = if is_mouse { mouse[1] } else { touchpad[1] };
                 // The bus may have ended before.
                 let _ = notify(&dconf, &format!("{folder}{key}"));
             }
@@ -87,17 +152,60 @@ impl Gnome {
         self.folder.join("bin").display().to_string()
     }
 
+    fn schema(&self, name: &str) -> PathBuf {
+        self.folder.join("schemas").join(name)
+    }
+
     /// As the person does in its page, before anybody is told.
     pub fn write(&self, key: &str, value: &str) {
+        self.write_in(self.touchpad[0], key, value);
+    }
+
+    /// All touchpads, as the person does it.
+    pub fn switch_touchpads(&self, on: bool) {
+        let is_mate = self.touchpad[2] == "touchpad-enabled";
+        let value = match (is_mate, on) {
+            (true, on) => &on.to_string(),
+            (false, true) => "'enabled'",
+            (false, false) => "'disabled'",
+        };
+        self.write(self.touchpad[2], value);
+    }
+
+    pub fn are_touchpads_on(&self) -> bool {
+        !["'disabled'", "false"].contains(&self.read(self.touchpad[2]).as_str())
+    }
+
+    /// The same for the speed of all mice.
+    pub fn write_speed(&self, value: &str) {
+        self.write_in(self.mouse[0], self.mouse[2], value);
+    }
+
+    /// An administrator has another default than the schema.
+    pub fn has_default_speed(&self, value: &str) {
+        let policy = self.schema(self.mouse[0]).join("policy");
+        fs::create_dir_all(&policy).unwrap();
+        fs::write(policy.join(self.mouse[2]), format!("{value}\n")).unwrap();
+    }
+
+    fn write_in(&self, schema: &str, key: &str, value: &str) {
         // In one go: the service may be reading.
         let new = self.folder.join("new");
         fs::write(&new, format!("{value}\n")).unwrap();
-        fs::rename(new, self.folder.join("now").join(key)).unwrap();
+        fs::rename(new, self.schema(schema).join("now").join(key)).unwrap();
     }
 
     pub fn read(&self, key: &str) -> String {
+        self.read_in(self.touchpad[0], key)
+    }
+
+    pub fn speed(&self) -> String {
+        self.read_in(self.mouse[0], self.mouse[2])
+    }
+
+    fn read_in(&self, schema: &str, key: &str) -> String {
         loop {
-            let value = fs::read_to_string(self.folder.join("now").join(key)).unwrap();
+            let value = fs::read_to_string(self.schema(schema).join("now").join(key)).unwrap();
             // The program empties the file before it writes.
             if value.ends_with('\n') {
                 return value.trim().into();
@@ -111,6 +219,11 @@ impl Gnome {
         notify(&self.program, key).unwrap();
     }
 
+    /// The same for the speed.
+    pub fn tells_speed(&self) {
+        self.tells(&format!("{}{}", self.mouse[1], self.mouse[2]));
+    }
+
     /// Slow: a change is on its way, but the program ends before it hears what became of it.
     pub fn is_slow(&self, slow: bool) {
         self.has_file("slow", slow);
@@ -120,9 +233,13 @@ impl Gnome {
     pub fn arrives(&self) {
         let late = self.folder.join("late");
         for change in fs::read_to_string(&late).unwrap_or_default().lines() {
-            let (key, value) = change.split_once(' ').unwrap();
-            self.write(key, value);
-            self.tells(&format!("/{}/{key}", self.schema.replace('.', "/")));
+            let mut words = change.splitn(3, ' ');
+            let [schema, key, value] = [(); 3].map(|()| words.next().unwrap());
+            self.write_in(schema, key, value);
+            match schema == self.mouse[0] {
+                true => self.tells_speed(),
+                false => self.tells(&format!("{}{key}", self.touchpad[1])),
+            }
         }
         let _ = fs::remove_file(late);
     }
@@ -149,12 +266,22 @@ impl Gnome {
         }
     }
 
-    /// Every call of the program, without the schema. After `memory` it was told to look only at
-    /// the defaults.
+    /// Every call of the program about touchpads, without the schema. After `memory` it was told to look
+    /// only at the defaults.
     pub fn calls(&self) -> Vec<String> {
+        self.calls_of(self.touchpad[0])
+    }
+
+    /// The same about mice.
+    pub fn speed_calls(&self) -> Vec<String> {
+        self.calls_of(self.mouse[0])
+    }
+
+    fn calls_of(&self, schema: &str) -> Vec<String> {
         let calls = fs::read_to_string(self.folder.join("calls")).unwrap_or_default();
-        let schema = format!(" {}", self.schema);
-        calls.lines().map(|c| c.replace(&schema, "")).collect()
+        let schema = format!(" {schema}");
+        let calls = calls.lines().filter(|call| call.contains(&schema));
+        calls.map(|call| call.replace(&schema, "")).collect()
     }
 
     /// Those that were to change something, as `name value`. A setting that is put back has no value.

@@ -13,16 +13,16 @@ For `crates/daemon/src/touchpads.rs` (decides), `orders/touchpad.rs` (what both 
 **Not built, on purpose:** "off during a game" and "off while a mouse is connected" as switches of ours. Nobody can promise a pointer with them: a receiver counts as a mouse even when its mouse is empty, and a service that hangs would leave none. libinput already ignores the touchpad while a letter is held on the laptop's keyboard. Neither are drag lock, taps with three fingers, edge scrolling and acceleration: the button "More in KDE settings" opens the page that has them.
 
 ## The settings
-| Setting | KDE: property, offered only if | GNOME and Cinnamon |
-|---|---|---|
-| `speed` | `pointerAcceleration`, steps of 0.1; `supportsPointerAcceleration` | `speed` |
-| `natural_scroll` | `naturalScroll`; `supportsNaturalScroll` | `natural-scroll` |
-| `scroll_speed` | `scrollFactor`, along `SCROLL_SPEEDS` (the steps of KDE's page). KWin has no limits of its own | Not offered: Mutter 51.2 does not read the key |
-| `tap_to_click` | `tapToClick`; `tapFingerCount > 0` | `tap-to-click` |
-| `ignore_while_typing` | `disableWhileTyping`; `supportsDisableWhileTyping` | `disable-while-typing` |
-| `two_finger_right_click` | `clickMethodClickfinger`; both click methods supported, or it could not be switched off | `click-method`: `'fingers'` or `'areas'` |
-| on | `enabled = true` | `send-events 'enabled'`, only if it is `'disabled'` |
-| Which touchpad | Each one: built in if `supportsDisableEventsOnExternalMouse` | One entry for all |
+| Setting | KDE: property, offered only if | GNOME and Cinnamon | MATE |
+|---|---|---|---|
+| `speed` | `pointerAcceleration`, steps of 0.1; `supportsPointerAcceleration` | `speed` | `motion-acceleration`, 1.0 to 10.0 |
+| `natural_scroll` | `naturalScroll`; `supportsNaturalScroll` | `natural-scroll` | the same |
+| `scroll_speed` | `scrollFactor`, along `SCROLL_SPEEDS` (the steps of KDE's page). KWin has no limits of its own | Not offered: Mutter 51.2 does not read the key | Not offered: there is none |
+| `tap_to_click` | `tapToClick`; `tapFingerCount > 0` | `tap-to-click` | the same |
+| `ignore_while_typing` | `disableWhileTyping`; `supportsDisableWhileTyping` | `disable-while-typing` | the same |
+| `two_finger_right_click` | `clickMethodClickfinger`; both click methods supported, or it could not be switched off | `click-method`: `'fingers'` or `'areas'` | `two-finger-click`: 3 or 0, only if `three-finger-click` is 0 |
+| on | `enabled = true` | `send-events 'enabled'`, only if it is `'disabled'` | `touchpad-enabled true`, only if it is `false` |
+| Which touchpad | Each one: built in if `supportsDisableEventsOnExternalMouse` | One entry for all | One entry for all |
 
 "Mac-style touchpad" is a switch over natural scrolling, tap to click, two-finger right click and disable while typing.
 
@@ -35,16 +35,20 @@ For `crates/daemon/src/touchpads.rs` (decides), `orders/touchpad.rs` (what both 
 - "Disable while typing" listens only to the keyboard that is built together with the touchpad [verified: LI:2374-2392].
 - Two equal touchpads are one for us, because KWin has one entry for both. The second follows the first.
 
-## GNOME and Cinnamon
-One code, two schemas: `org.gnome.desktop.peripherals.touchpad` and `org.cinnamon.desktop.peripherals.touchpad`.
-- **Which one it is:** whoever owns `org.gnome.Shell` or `org.Cinnamon` on the bus. The schema alone says nothing. **Budgie takes `org.gnome.Shell` too** [verified: budgie-desktop 10.9.2 `src/wm/shim.vala`:237]; with `org.budgie_desktop.BudgieWM` on the bus it is not GNOME.
+## GNOME, Cinnamon, MATE
+One code, and a table of names for each (`gsettings.rs`): `org.gnome.desktop.peripherals.touchpad`, `org.cinnamon.desktop.peripherals.touchpad` and `org.mate.peripherals-touchpad`.
+- **Which one it is:** whoever owns `org.gnome.Shell`, `org.Cinnamon` or `org.mate.SettingsDaemon` on the bus. The schema alone says nothing. **Budgie takes `org.gnome.Shell` too** [verified: budgie-desktop 10.9.2 `src/wm/shim.vala`:237]; with `org.budgie_desktop.BudgieWM` on the bus it is not GNOME.
 - **Through the program `gsettings`**, which knows defaults and locks. A library would be C and `unsafe`; dconf alone can only be written over D-Bus. It is the only program that the service starts for itself.
 - **Read back after every write:** without dconf, `set` says that all went well [assumption].
 - **Putting back is one write:** `reset` if the old value is the default, otherwise `set`. The default is asked first with `GSETTINGS_BACKEND=memory`, which knows only the schema [verified: glib 2.90.3 `gio/gsettingsbackend.c`:977-1028]. Beginning with `reset` to find out would lose the old value if the service ended right then. `send-events` is never reset.
 - **Changes elsewhere:** the signal `Notify` of dconf. It comes for every setting of every program, so each costs a wake-up; zbus cannot filter by that path.
+- **MATE:** every key acts at once on all touchpads, and so does its `reset` [verified: mate-settings-daemon 1.28.0 `plugins/mouse/msd-mouse-manager.c`; VM]. The numbers of the speed are those of its mice (`desktops.md`). As delivered, tap to click and disable while typing are off.
+- **The right click on MATE:** the keys are numbers of buttons, made for an older driver. With libinput, any number but 0 in `two-finger-click` or in `three-finger-click` turns on the same thing, the right click with two fingers. So with something in the second, or 1 or 2 in the first, our switch would lie, and it is not offered. That can change while the page is open; what was there before is not forgotten.
+- **"More in MATE settings"** opens the page for mice; the one for touchpads is one click further. The program has an option for the page, but it knows only names that end in `_vbox`, and that page has another [verified: mate-control-center 1.28.2 `capplets/mouse/mate-mouse-properties.c`:443-457 and `.ui`; VM].
 - One process to read, four for a change, five or six to put back; two seconds for each.
 
-Elsewhere `no_touchpads` says that it is not possible yet. A desktop is one more `Keeper` in `orders/touchpad.rs`, and has its name on the bus in `desktop/touchpad.rs`. Sway could be next, through its IPC socket. Hyprland does not tell what is set for one device, so nothing could be put back [verified: Hyprland 0.57.2 `src/ipc/s1/Commands.cpp`:885-899].
+## Elsewhere
+`no_touchpads` says that it is not possible yet. A desktop is one more `Keeper` in `orders/touchpad.rs`, and has its name on the bus in `desktop/touchpad.rs`. Why not Xfce, Sway, Hyprland and i3: "Not built" in `desktops.md`.
 
 ## How a change is made
 **One operation: `swap(touchpad, setting, from, to)`.** It reads, checks vendor, product and name, writes only if the value is still `from`, and reads back: `Done`, `Was(value)`, `NotTaken` or `Unknown`. The desktop has one change of a setting at a time; what is clicked meanwhile goes together into the next one. The window shows a wanted value at once.

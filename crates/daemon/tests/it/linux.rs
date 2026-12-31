@@ -8,7 +8,7 @@ use ratonera_daemon::{Access, made_up};
 use ratonera_ipc::Link;
 use ratonera_model::clock::{Clock, FakeClock};
 use ratonera_model::ipc::BatteryLevel;
-use ratonera_model::{device, wake};
+use ratonera_model::{Bus, MouseId, device, wake};
 use ratonera_proto::Error;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -70,6 +70,21 @@ fn a_logitech_mouse_that_nobody_has_measured_is_like_any_other() {
     assert!(mouse.spec.is_none() && mouse.hidpp.is_some());
     fs::rename(unknown, below("0003:046D:4099.0004")).unwrap();
     assert!(forbidden(file).is_empty());
+}
+
+/// Asked only on a cable. A receiver could have a keyboard behind it, and our rule opens none for this.
+#[test]
+fn which_logitech_mice_are_asked_what_they_are() {
+    let id = |product, child| MouseId {
+        bus: Bus::Usb,
+        vendor: 0x046D,
+        product,
+        child,
+    };
+    assert!(device::describes_itself(&id(0xC08B, None)));
+    assert!(!device::describes_itself(&id(0xC539, Some(0x407F))));
+    assert!(!device::describes_itself(&id(0xC539, None)));
+    assert!(!device::describes_itself(&id(0xC33F, None)), "a keyboard");
 }
 
 /// Without any permission, and for every brand. The G502 X PLUS tells us itself.

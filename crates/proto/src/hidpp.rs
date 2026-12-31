@@ -15,6 +15,7 @@ pub mod discovery;
 mod down;
 mod guard;
 pub mod hidraw;
+mod learned;
 mod lights;
 mod link;
 mod message;

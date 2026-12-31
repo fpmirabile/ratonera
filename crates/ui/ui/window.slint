@@ -277,7 +277,7 @@ export component MainWindow inherits Window {
                 padding-bottom: root.margin;
                 SpeedBar {
                     height: root.bar;
-                    title: Page.is-dpi ? "DPI" : "Pointer speed";
+                    title: Page.is-dpi ? "DPI" : Page.speed-is-for-all ? "Pointer speed, all mice" : "Pointer speed";
                     unit: Page.is-dpi ? "DPI" : "";
                     has-options: Page.has-pointer-options;
                 }

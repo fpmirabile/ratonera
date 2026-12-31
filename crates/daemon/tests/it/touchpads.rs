@@ -42,18 +42,6 @@ fn number(value: f64) -> Value {
     Value::Number(value)
 }
 
-/// As xorshift by Marsaglia: the same every time.
-struct Dice(u32);
-
-impl Dice {
-    fn roll(&mut self, sides: u32) -> u32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 17;
-        self.0 ^= self.0 << 5;
-        self.0 % sides
-    }
-}
-
 /// Any order of clicks, of changes by the person in the desktop, and of a desktop that does not take
 /// them. In the end "as it was before Ratonera" is what the person chose last, everywhere.
 fn anything_can_happen(new: fn() -> Laptop, offered: &[Setting]) {
@@ -72,7 +60,15 @@ fn anything_can_happen(new: fn() -> Laptop, offered: &[Setting]) {
                         Setting::Speed => number(f64::from(dice.roll(81)) / 40.0 - 1.0),
                         Setting::ScrollSpeed => number(f64::from(dice.roll(50)) / 4.0),
                         _ => match laptop.has(*setting) {
-                            Value::Clicks(_) => Value::Clicks(CLICKS[dice.roll(4) as usize]),
+                            Value::Clicks(_) => {
+                                // MATE has only the first two.
+                                let ways = if matches!(laptop.desk, Desk::Mate(_)) {
+                                    2
+                                } else {
+                                    4
+                                };
+                                Value::Clicks(CLICKS[dice.roll(ways) as usize])
+                            }
                             _ => Value::Switch(dice.roll(2) == 1),
                         },
                     };
@@ -99,7 +95,7 @@ fn anything_can_happen(new: fn() -> Laptop, offered: &[Setting]) {
                 }
                 8 => {
                     // It is made after all, when nobody waits for it any more.
-                    let Desk::Gnome(gnome) = &laptop.desk else {
+                    let Some(gnome) = laptop.desk.gnome() else {
                         continue;
                     };
                     gnome.is_slow(true);
@@ -155,10 +151,10 @@ fn anything_can_happen(new: fn() -> Laptop, offered: &[Setting]) {
 }
 
 const CLICKS: [Clicks; 4] = [
-    Clicks::Default,
-    Clicks::None,
     Clicks::Areas,
     Clicks::Fingers,
+    Clicks::Default,
+    Clicks::None,
 ];
 
 const ON_GNOME: [Setting; 5] = [
@@ -178,6 +174,11 @@ fn anything_can_happen_on_kde() {
 #[test]
 fn anything_can_happen_on_gnome() {
     anything_can_happen(Laptop::gnome, &ON_GNOME);
+}
+
+#[test]
+fn anything_can_happen_on_mate() {
+    anything_can_happen(Laptop::mate, &ON_GNOME);
 }
 
 /// The window shows steps, and KDE can have anything in between.
@@ -249,7 +250,7 @@ fn a_way_to_click_that_is_no_switch() {
 /// Nobody has looked since. To put back what was before would undo what the person did.
 #[test]
 fn putting_back_leaves_what_the_person_changed_since() {
-    for laptop in [Laptop::kde(), Laptop::gnome()] {
+    for laptop in [Laptop::kde(), Laptop::gnome(), Laptop::mate()] {
         let window = World::connect(&laptop, Box::new(|_| {}));
         let key = window.state().unwrap().touchpads[0].key;
         window.set_touchpad(key, speed(3)).unwrap();
@@ -921,6 +922,79 @@ fn a_default_stays_a_default() {
     gnome.write("speed", "0.25");
     window.look_at_desktop().unwrap();
     assert_eq!(there_and_back(), ["speed 0.5", "speed 0.25"]);
+}
+
+/// The same on MATE, whose numbers are others. "As delivered" is one that its slider does not have.
+#[test]
+fn a_default_of_mate_stays_a_default() {
+    let laptop = Laptop::mate();
+    let mate = laptop.desk.gnome().unwrap();
+    let window = World::connect(&laptop, Box::new(|_| {}));
+    let key = window.state().unwrap().touchpads[0].key;
+    assert_eq!(mate.read("motion-acceleration"), "-1.0");
+    let all = TouchpadSettings {
+        speed: Some(5),
+        natural_scroll: Some(true),
+        tap_to_click: Some(true),
+        ignore_while_typing: Some(true),
+        two_finger_right_click: Some(true),
+        ..NOTHING
+    };
+    window.set_touchpad(key, all).unwrap();
+    let mut writes = laptop.writes();
+    writes.sort();
+    let wanted = [
+        "disable-while-typing true",
+        "motion-acceleration 7.75",
+        "natural-scroll true",
+        "tap-to-click true",
+        "two-finger-click 3",
+    ];
+    assert_eq!(writes, wanted);
+    let before = window.state().unwrap().touchpads[0].before;
+    window.set_touchpad(key, before).unwrap();
+    let mut back = laptop.writes().split_off(writes.len());
+    back.sort();
+    assert_eq!(back, wanted.map(|write| write.split_once(' ').unwrap().0));
+    assert_eq!(mate.read("motion-acceleration"), "-1.0");
+    // The person's own, between two of our steps.
+    mate.write("motion-acceleration", "3.61");
+    window.look_at_desktop().unwrap();
+    window.set_touchpad(key, speed(5)).unwrap();
+    let before = window.state().unwrap().touchpads[0].before;
+    window.set_touchpad(key, before).unwrap();
+    assert_eq!(mate.read("motion-acceleration"), "3.61");
+}
+
+/// With a button for three fingers, MATE leaves the right click at two whatever their own key says.
+#[test]
+fn a_setting_that_is_not_offered_any_more() {
+    let laptop = Laptop::mate();
+    let mate = laptop.desk.gnome().unwrap();
+    let window = World::connect(&laptop, Box::new(|_| {}));
+    let now = || {
+        window.look_at_desktop().unwrap();
+        window.state().unwrap().touchpads.remove(0)
+    };
+    let two_fingers = |on| TouchpadSettings {
+        two_finger_right_click: Some(on),
+        ..NOTHING
+    };
+    let key = now().key;
+    window.set_touchpad(key, two_fingers(true)).unwrap();
+    assert_eq!(now().before, two_fingers(false));
+    mate.write("three-finger-click", "2");
+    let without = now();
+    assert_eq!(without.now.two_finger_right_click, None);
+    assert_eq!((without.before, without.not_taken), (NOTHING, false));
+    assert!(window.set_touchpad(key, two_fingers(false)).is_err());
+    // What was there before is not forgotten.
+    mate.write("three-finger-click", "0");
+    let again = now();
+    assert_eq!(again.now.two_finger_right_click, Some(true));
+    assert_eq!(again.before, two_fingers(false));
+    window.set_touchpad(key, again.before).unwrap();
+    assert_eq!(mate.read("two-finger-click"), "0");
 }
 
 /// The programs that run for one click, with the look that dconf's signal brings.

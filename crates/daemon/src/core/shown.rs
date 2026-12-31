@@ -1,8 +1,9 @@
 //! What the clients see of all this, and what is said to be wrong. Only reads.
 use super::{Core, Known, Look, steps};
 use crate::own_files::{self, OwnFile};
+use crate::speeds_before::ALL_MICE;
 use crate::store::{SpeedBefore, Unusable};
-use ratonera_ipc::{Fix, Link, MouseState, Revision, Speed, State, Trouble};
+use ratonera_ipc::{ChangedSpeed, Fix, Link, MouseState, Revision, Speed, State, Trouble};
 use ratonera_model::ipc::{MouseKey, Topic, Unavailable};
 use ratonera_model::{Path, Problems, device};
 
@@ -43,6 +44,10 @@ impl Core {
             advice: String::new(),
             fix: Some(Fix::Close),
         }));
+        let before = self.speeds_before.of(ALL_MICE);
+        if is_not_restored(before.as_ref(), self.one_speed) {
+            troubles.push(not_restored());
+        }
         let (starts_with_system, start_by_hand) = match self.starts.clone() {
             None => (None, None),
             Some(Ok(starts)) => (Some(starts), None),
@@ -58,11 +63,23 @@ impl Core {
             start_by_hand,
             is_new: self.is_new,
             is_looking: self.look != Look::Done,
+            changed_speed: self.changed_speed(),
             no_automatic_profiles: self.no_automatic_profiles.clone(),
             key_to_hold: self.keys.state(),
             touchpads: self.touchpads.state(),
             no_touchpads: self.touchpads.why_none().map(Into::into),
             troubles,
+        }
+    }
+
+    fn changed_speed(&self) -> ChangedSpeed {
+        let is_known = |m: &Known| self.speeds_before.of(&m.id).is_some();
+        if self.speeds_before.of(ALL_MICE).is_some() {
+            ChangedSpeed::OfAll
+        } else if self.speeds_before.has_changed() || self.mice.values().any(is_known) {
+            ChangedSpeed::OfSome
+        } else {
+            ChangedSpeed::None
         }
     }
 
@@ -84,14 +101,15 @@ impl Core {
         let buttons = mouse.mouse.capabilities.buttons.as_ref();
         let is_native = buttons.is_some_and(|b| b.path == Path::Native);
         let has_profiles = is_native && mouse.mouse.has_profile_button();
-        let before = self.speeds_before.of(&mouse.id);
-        let is_other = |b: SpeedBefore| mouse.desktop_speed.is_some_and(|now| now != b.speed);
-        if before.is_some_and(|b| b.is_owed && is_other(b)) {
-            troubles.push(Trouble {
-                found: "The original pointer speed was not restored".into(),
-                advice: "The desktop did not accept it.".into(),
-                fix: Some(Fix::LookAgain),
-            });
+        let is_for_all = self.speeds_before.keeper().is_for_all();
+        let speed = self.offered_speed(mouse);
+        let before = match is_for_all {
+            true => speed.and(self.speeds_before.of(ALL_MICE)),
+            false => self.speeds_before.of(&mouse.id),
+        };
+        // The one of all mice is among those of `State`.
+        if !is_for_all && is_not_restored(before.as_ref(), speed) {
+            troubles.push(not_restored());
         }
         MouseState {
             key,
@@ -112,13 +130,29 @@ impl Core {
             own_dpi: mouse.status.own_dpi.clone(),
             speed: Speed {
                 dpi: mouse.status.dpi,
-                desktop: mouse.desktop_speed.map(steps),
+                desktop: speed.map(steps),
                 desktop_before: before.map(|b| steps(b.speed)),
+                is_for_all,
             },
             report_rate_hz: mouse.status.report_rate_hz,
             lighting: mouse.status.lighting.clone(),
             troubles,
         }
+    }
+}
+
+/// The desktop has something else than it was told to have again.
+fn is_not_restored(before: Option<&SpeedBefore>, now: Option<f64>) -> bool {
+    before
+        .as_ref()
+        .is_some_and(|b| b.is_owed && now.is_some_and(|now| now != b.speed))
+}
+
+fn not_restored() -> Trouble {
+    Trouble {
+        found: "The original pointer speed was not restored".into(),
+        advice: "The desktop did not accept it.".into(),
+        fix: Some(Fix::LookAgain),
     }
 }
 

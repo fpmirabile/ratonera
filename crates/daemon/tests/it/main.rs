@@ -1,8 +1,10 @@
+mod any_speed;
 mod bring_in;
 mod common;
 mod contract;
 mod core;
 mod fake_portal;
+mod gnome;
 mod hand_back;
 mod hold_key;
 mod kwin;
@@ -18,6 +20,7 @@ mod same_result;
 mod screen;
 mod service;
 mod shell;
+mod speed;
 mod start;
 mod touchpads;
 mod tray;

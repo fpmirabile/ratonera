@@ -58,6 +58,8 @@ pub enum Device {
         spec: Box<DeviceSpec>,
         /// Survives a crash, like the folder of the real program.
         state_dir: PathBuf,
+        /// Otherwise the mouse itself has to say what its buttons do.
+        has_file: bool,
         /// `Setup::kernel_tells`.
         linux_tells: bool,
     },
@@ -118,6 +120,7 @@ impl Simulated {
         mouse.shows_on(node.clone());
         Simulated {
             device: Device::Logitech {
+                has_file: true,
                 linux_tells,
                 mouse,
                 node,
@@ -129,6 +132,14 @@ impl Simulated {
             settings: FakeSettings::default(),
             own_file: None,
         }
+    }
+
+    /// The same mouse, of which nobody has written a file.
+    pub fn without_file(mut self) -> Self {
+        if let Device::Logitech { has_file, .. } = &mut self.device {
+            *has_file = false;
+        }
+        self
     }
 
     pub fn path(&self) -> Path {
@@ -221,10 +232,15 @@ impl Simulated {
     pub fn seen(&self, place: &str) -> Seen {
         let mouse = match &self.device {
             Device::Generic(mouse) => mouse.info().mouse(self.file()),
-            Device::Logitech { mouse, spec, .. } => Mouse {
+            Device::Logitech {
+                mouse,
+                spec,
+                has_file,
+                ..
+            } => Mouse {
                 id: mouse.id(),
                 name: spec.name.clone(),
-                spec: Some(DeviceSpec::clone(spec)),
+                spec: has_file.then(|| DeviceSpec::clone(spec)),
                 capabilities: Capabilities::default(),
             },
         };
@@ -252,6 +268,7 @@ impl Simulated {
         let Device::Logitech {
             mouse,
             spec,
+            has_file,
             state_dir,
             ..
         } = &self.device
@@ -263,7 +280,7 @@ impl Simulated {
             clock,
             mouse.id(),
             mouse.device(),
-            Some(DeviceSpec::clone(spec)),
+            has_file.then(|| DeviceSpec::clone(spec)),
             state_dir.clone(),
             deadline,
         );

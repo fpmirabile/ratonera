@@ -87,7 +87,7 @@ One document with one revision, for all mice (`crates/model/src/settings.rs`).
 - One profile is in use for all mice at a time. "Desktop" (`default`) always exists.
 - **A mouse without a part of its own in a profile follows "Desktop"** until its first change there, which makes a copy.
 - A save based on older settings is refused, so that the window and the terminal do not overwrite each other. A change is refused only for what it makes worse, not for mistakes that were there already.
-- **The speed of the desktop is not in it.** It belongs to the desktop, is the same in every profile, and what it was before is noted for each model. "Reset this mouse" restores it.
+- **The speed of the desktop is not in it.** It belongs to the desktop, is the same in every profile, and what it was before is noted: for each model, or once where the desktop has one for all mice. "Reset this mouse" restores it.
 - All settings in one file (`all_settings.rs`): profiles, macros, every mouse and the person's own device files. Not in it: serial numbers, what is owed to a mouse, permissions, touchpads. The home folder is written as `$HOME`. Loading replaces everything, after saying how many buttons start programs, and one Ctrl+Z takes it back.
 
 | What | Where |
@@ -97,7 +97,7 @@ One document with one revision, for all mice (`crates/model/src/settings.rs`).
 | Yes to a mouse that also has keys | `~/.config/ratonera/with-keys/` |
 | The last 5 versions of them | `~/.local/state/ratonera/backups/` |
 | What a mouse is owed, one file for each | `~/.local/state/ratonera/restore-*.json` |
-| Pointer speed of the desktop before the first change, for each model | `~/.local/state/ratonera/speeds/` |
+| Pointer speed of the desktop before the first change, for each model | `~/.local/state/ratonera/speeds/`; where one is for all mice, `speeds-gnome/`, `speeds-cinnamon/`, `speeds-mate/` |
 | The device file that a mouse had last, to find its settings again when that file changes | `~/.local/state/ratonera/device-files/` |
 | Settings of touchpads before the first change | `~/.local/state/ratonera/touchpads.toml` |
 | Keys for the second actions that were refused or have worked, and how often each was asked for | `~/.local/state/ratonera/hold-key.toml` |

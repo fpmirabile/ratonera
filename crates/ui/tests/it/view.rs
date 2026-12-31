@@ -3,7 +3,7 @@ use crate::common::{FIRST, Service, Talk, in_our_hands, no_mouse, with_mouse};
 use ratonera_ipc::fake::FakeHost;
 use ratonera_ipc::{ByHand, Error, Fix, Host, Line, Link, State, Trouble, Why};
 use ratonera_model::device::DpiRange;
-use ratonera_model::ipc::{Topic, Unavailable};
+use ratonera_model::ipc::{MouseKey, Topic, Unavailable};
 use ratonera_model::{Action, BTN_LEFT, ButtonId, DESKTOP, MacroStep, MouseProfile, Settings};
 use ratonera_ui::demo;
 use ratonera_ui::view::{
@@ -1541,6 +1541,47 @@ fn put_back(view: &mut View) {
 fn desktop_speeds(talk: &Talk) -> Vec<i8> {
     let mice = talk.service.look().state.mice;
     mice.iter().map(|m| m.speed.desktop.unwrap()).collect()
+}
+
+/// As on GNOME: one for all mice, so it changes and goes back with either of two models.
+#[test]
+fn one_speed_for_all_mice() {
+    let host = no_mouse();
+    host.plug(demo::unknown("Mouse", 5));
+    host.plug(demo::unknown("Another mouse", 3));
+    host.plug(demo::known("g502-x-plus").unwrap());
+    let second = MouseKey(2);
+    for mouse in [FIRST, second] {
+        host.edit(mouse, |m| m.speed.is_for_all = true);
+    }
+    let own = desktop_speeds_of(&host);
+    let mut talk = Talk::at_mouse(host);
+    assert!(talk.view.is_speed_for_all() && !talk.view.resets_speed_of_all());
+    talk.act(|v| v.change_speed(true));
+    let faster = desktop_speeds_of(&talk.service.host);
+    assert!(faster[0] != own[0] && faster[0] == faster[1], "{faster:?}");
+    assert_eq!(faster[2], own[2], "it has a DPI");
+    talk.act(|v| v.open_card(1));
+    assert!(talk.view.resets_speed_of_all());
+    talk.act(put_back);
+    assert_eq!(desktop_speeds_of(&talk.service.host), own);
+    talk.act(View::undo);
+    assert_eq!(desktop_speeds_of(&talk.service.host), faster);
+    // The DPI is that of one mouse.
+    talk.act(|v| v.open_card(2));
+    assert!(!talk.view.is_speed_for_all());
+    // The others may be gone when all is to be as it was.
+    talk.service.host.unplug(FIRST);
+    talk.service.host.unplug(second);
+    talk.settle();
+    assert!(talk.view.can_put_all_back() && talk.view.puts_speed_of_all_back());
+    talk.act(View::put_all_back);
+    assert!(!talk.view.can_put_all_back());
+}
+
+fn desktop_speeds_of(host: &FakeHost) -> Vec<Option<i8>> {
+    let mice = host.connect(Box::new(|_| {})).state().unwrap().mice;
+    mice.iter().map(|m| m.speed.desktop).collect()
 }
 
 /// They share their settings, and putting one back puts the speed of both back.

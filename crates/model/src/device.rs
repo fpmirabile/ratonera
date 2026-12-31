@@ -164,6 +164,47 @@ pub fn is_receiver(id: &MouseId) -> bool {
     id.child.is_none() && RECEIVERS.contains(&number.as_str())
 }
 
+/// Logitech gaming mice on a cable that can tell what their buttons do, so they need no file. Only
+/// mice, never a receiver or a keyboard: each has a line in packaging/udev/70-ratonera.rules, which
+/// lets every program of the person talk to it.
+/// Source: `data/devices` of libratbag, those with `Driver=hidpp20` and onboard profiles. Nobody has tried them
+/// with Ratonera yet.
+const DESCRIBE_THEMSELVES: &[&str] = &[
+    "046d:c07d", // G502 Proteus Core
+    "046d:c07e", // G402
+    "046d:c07f", // G302
+    "046d:c080", // G303
+    "046d:c081", // G900
+    "046d:c082", // G403 Wireless
+    "046d:c083", // G403
+    "046d:c084", // G102, G203
+    "046d:c085", // G Pro
+    "046d:c086", // G903
+    "046d:c087", // G703
+    "046d:c088", // G Pro Wireless
+    "046d:c08b", // G502 HERO
+    "046d:c08c", // G Pro
+    "046d:c08d", // G502 LIGHTSPEED
+    "046d:c08e", // MX518
+    "046d:c08f", // G403 HERO
+    "046d:c090", // G703 HERO
+    "046d:c091", // G903 HERO
+    "046d:c092", // G102, G203 LIGHTSYNC
+    "046d:c094", // G Pro X Superlight
+    "046d:c096", // G705
+    "046d:c097", // G303 Shroud Edition
+    "046d:c098", // G502 X LIGHTSPEED
+    "046d:c099", // G502 X
+    "046d:c09d", // G102, G203 LIGHTSYNC
+    "046d:c332", // G502 Proteus Spectrum
+];
+
+/// Whether to ask the mouse itself when it has no file.
+pub fn describes_itself(id: &MouseId) -> bool {
+    let number = format!("{:04x}:{:04x}", id.vendor, id.product);
+    id.bus == Bus::Usb && id.child.is_none() && DESCRIBE_THEMSELVES.contains(&number.as_str())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DpiRange {
@@ -647,13 +688,22 @@ mod tests {
         let native: Vec<_> = { rules.lines() }
             .filter(|l| l.contains("SUBSYSTEM==\"hidraw\""))
             .collect();
-        assert_eq!(
-            native,
-            [
-                r#"SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C547.????/hidraw/hidraw*", ATTRS{bInterfaceProtocol}=="00", TAG+="uaccess""#,
-                r#"SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C095.????/hidraw/hidraw*", TAG+="uaccess""#,
-            ]
-        );
+        let cable = |id: &str| {
+            let product = id.trim_start_matches("046d:").to_uppercase();
+            format!(
+                r#"SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:{product}.????/hidraw/hidraw*", TAG+="uaccess""#
+            )
+        };
+        let mut expected = vec![
+            r#"SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C547.????/hidraw/hidraw*", ATTRS{bInterfaceProtocol}=="00", TAG+="uaccess""#.to_owned(),
+            cable("046d:c095"),
+        ];
+        expected.extend(DESCRIBE_THEMSELVES.iter().map(|id| cable(id)));
+        assert_eq!(native, expected);
+        for id in DESCRIBE_THEMSELVES {
+            let others = RECEIVERS.iter().chain(WITH_A_KEYBOARD);
+            assert!(!{ others }.any(|other| other == id), "{id}");
+        }
         for d in builtin() {
             let m = &d.matches;
             for id in m.ids() {

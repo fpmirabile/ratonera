@@ -24,7 +24,8 @@ No mouse, screen or desktop is needed. `CONTRIBUTING.md` has the commands that a
 | The service, for the window and the terminal | `FakeHost`, `ratonera-simulated-service` | `crates/ipc/src/fake.rs` |
 | KWin, logind, systemd, panels, notifications | Programs on a private bus | `crates/fakes/src/desktop.rs` |
 | The portal for the key of the second actions, as on KDE, GNOME and Hyprland | A program on a private bus | `crates/daemon/tests/it/fake_portal.rs` |
-| GNOME and Cinnamon | A bus name and a made-up `gsettings` | `crates/fakes/src/gnome.rs`, `gsettings.sh` |
+| Settings of GNOME, Cinnamon and MATE | A bus name and a made-up `gsettings` | `crates/fakes/src/gnome.rs`, `gsettings.sh` |
+| The shell of GNOME with "Focused Window D-Bus" | A program on a private bus | `crates/fakes/src/gnome_shell.rs` |
 | An X server | A socket that answers | `crates/fakes/src/x11.rs` |
 | The screen | Slint's testing backend with the renderer that people get | `crates/ui/tests/it/common.rs` |
 
