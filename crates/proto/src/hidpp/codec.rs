@@ -139,10 +139,7 @@ pub fn read_profile(sector: u16, at: u16) -> Call {
 /// with a wrong checksum (CRC-CCITT) or without steps that the mouse offers.
 /// Source: Solaar `hidpp20.py`, `OnboardProfile.from_bytes` and `to_bytes`.
 pub fn profile_dpi(profile: &[u8], found: u16, ranges: &[DpiRange]) -> Option<DpiSettings> {
-    let (bytes, checksum) = profile.split_last_chunk()?;
-    if u16::from_be_bytes(*checksum) != crc(bytes) {
-        return None;
-    }
+    let bytes = intact(profile)?;
     let steps = bytes.get(3..13)?.as_chunks().0;
     let step = |at: u8| steps.get(usize::from(at)).map(|b| u16::from_le_bytes(*b));
     let offered = |dpi: &u16| ranges.iter().any(|r| r.accepts(*dpi));
@@ -154,6 +151,12 @@ pub fn profile_dpi(profile: &[u8], found: u16, ranges: &[DpiRange]) -> Option<Dp
         shift: step(bytes[2]).filter(offered)?,
         stages,
     })
+}
+
+/// Without its checksum (CRC-CCITT), if that is right.
+pub fn intact(profile: &[u8]) -> Option<&[u8]> {
+    let (bytes, checksum) = profile.split_last_chunk()?;
+    (u16::from_be_bytes(*checksum) == crc(bytes)).then_some(bytes)
 }
 
 fn crc(bytes: &[u8]) -> u16 {

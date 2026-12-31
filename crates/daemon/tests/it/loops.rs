@@ -304,6 +304,34 @@ fn another_program_twice() {
     assert!(desk.received().contains(&on_keyboard(B, true)));
 }
 
+/// The person does nothing: no file, no describing in the window.
+#[test]
+fn a_logitech_mouse_without_a_file_is_set_up_by_itself() {
+    for linux_tells in LINUX_TELLS {
+        let dir = Dir::new();
+        let mut settings = profile("default", &[(BTN_SIDE, key(B))]);
+        settings.buttons.insert("dpi_up".into(), key(A));
+        settings.dpi = Some(DpiSettings {
+            stages: vec![1600],
+            active: 0,
+            shift: 800,
+        });
+        let sim = g502(telling(linux_tells), &dir).without_file();
+        let mut desk = Desk::start(sim, Some(config(vec![settings])));
+        assert_eq!(desk.take_notices(), [Notice::InUse(Path::Native)]);
+        assert_eq!(logitech(&desk.sim).dpi(), 1600);
+        desk.click_first();
+        desk.click(BTN_SIDE);
+        assert!(desk.received().contains(&on_keyboard(B, true)));
+        // One that Linux never sees.
+        desk.named(&"dpi_up".into(), true);
+        assert!(desk.received().contains(&on_keyboard(A, true)));
+        desk.named(&"dpi_up".into(), false);
+        desk.stop();
+        assert!(logitech(&desk.sim).is_on_its_own());
+    }
+}
+
 /// A simulated mouse of which something can be out of order.
 struct Special {
     sim: Simulated,
@@ -426,12 +454,21 @@ fn no_virtual_devices_after_a_crash() {
     assert_eq!((inside(&sim), dir.owed()), (found, 0));
 }
 
+/// It has a button of which it does not say what it does.
+fn one_that_cannot_describe_itself(dir: &Dir) -> Simulated {
+    let setup = Setup {
+        unnamed_buttons: 1,
+        ..Setup::default()
+    };
+    g502(setup, dir)
+}
+
 /// The driver knows the mouse but cannot offer its buttons, so they take the generic path. What a
 /// crash left behind, when it still could, is settled first.
 #[test]
 fn a_family_mouse_that_does_not_offer_its_buttons() {
     let dir = Dir::new();
-    let sim = Simulated::g502_x_plus(&dir.0);
+    let sim = one_that_cannot_describe_itself(&dir);
     let found = inside(&sim);
     let config = config(vec![profile("one", &[(BTN_SIDE, key(A))])]);
     drop(Desk::start(sim.clone(), Some(config.clone())));
@@ -463,7 +500,7 @@ fn a_family_mouse_that_does_not_offer_its_buttons() {
 #[test]
 fn a_restore_that_never_works() {
     let dir = Dir::new();
-    let sim = Simulated::g502_x_plus(&dir.0);
+    let sim = one_that_cannot_describe_itself(&dir);
     let config = config(vec![profile("one", &[(BTN_SIDE, key(A))])]);
     drop(Desk::start(sim.clone(), Some(config.clone())));
     logitech(&sim).fault(0x8110, 2, 0, 1000, Fault::RequestLost);
@@ -528,7 +565,7 @@ fn awake_only_for_a_moment() {
 #[test]
 fn a_mouse_that_nothing_can_be_done_for() {
     let dir = Dir::new();
-    let sim = Simulated::g502_x_plus(&dir.0);
+    let sim = one_that_cannot_describe_itself(&dir);
     let access = Special {
         sim: sim.clone(),
         no_output: 0,

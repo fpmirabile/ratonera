@@ -104,21 +104,22 @@ pub struct Scan {
 pub fn scan(folders: &Folders, own: &[DeviceSpec]) -> Scan {
     // For the others our udev rule does not open the node of their maker's language, and there is
     // nothing to win.
-    scan_for(folders, own, |spec| {
-        spec.is_some_and(|s| s.family.is_some())
+    scan_for(folders, own, |id, spec| match spec {
+        Some(spec) => spec.family.is_some(),
+        None => device::describes_itself(id),
     })
 }
 
 /// The same for handing back what is owed to a mouse. Its device file may be gone by now, or say
 /// something else, so every mouse that speaks its maker's language counts.
 pub fn scan_to_hand_back(folders: &Folders) -> Scan {
-    scan_for(folders, &[], |_| true)
+    scan_for(folders, &[], |_, _| true)
 }
 
 fn scan_for(
     folders: &Folders,
     own: &[DeviceSpec],
-    is_native: impl Fn(Option<&DeviceSpec>) -> bool,
+    is_native: impl Fn(&MouseId, Option<&DeviceSpec>) -> bool,
 ) -> Scan {
     // Without this folder there are no input nodes to list.
     let nodes = find::nodes(&folders.sys, &folders.dev.join("input")).unwrap_or_default();
@@ -157,7 +158,7 @@ fn scan_for(
         scan.mice.push(Connected {
             id,
             name: name(spec.as_ref(), input.as_ref()),
-            hidpp: is_native(spec.as_ref()).then(|| (folders.dev.join(node), device)),
+            hidpp: is_native(&id, spec.as_ref()).then(|| (folders.dev.join(node), device)),
             spec,
             place: candidate.place,
             input,
@@ -479,9 +480,7 @@ impl LinuxAccess {
             self.clock.clone(),
             self.mouse.id,
             device,
-            // One that says nothing about its maker's protocol has not been measured, and is no
-            // reason to write to it.
-            { self.mouse.spec.clone() }.filter(|spec| spec.family.is_some()),
+            self.mouse.spec.clone(),
             self.folders.state.clone(),
             deadline,
         )

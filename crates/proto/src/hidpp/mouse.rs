@@ -71,6 +71,8 @@ const LEAVING: Duration = Duration::from_millis(200);
 const OPENING: Duration = Duration::from_secs(10);
 
 pub struct HidppMouse {
+    /// Nobody has written a file about it.
+    pub(super) may_learn: bool,
     pub(super) link: Link,
     clock: Arc<dyn Clock>,
     pub(super) mouse: Mouse,
@@ -293,8 +295,9 @@ impl HidppMouse {
     ///   answer, and again when the mouse fell asleep in between.
     ///
     /// - `id` and `device` come from `discovery`.
-    /// - `spec` is the matching device file. Without it the mouse offers nothing here: host mode
-    ///   would silence buttons whose function nobody knows.
+    /// - `spec` is the matching device file. Without it the mouse is asked what its buttons do. If it
+    ///   cannot say, or the file is not about this protocol, it offers nothing here: host mode would
+    ///   silence buttons whose function nobody knows.
     /// - `state_dir` survives a reboot: `$XDG_STATE_HOME/ratonera`.
     pub fn open(
         transport: Box<dyn Transport>,
@@ -305,7 +308,10 @@ impl HidppMouse {
         state_dir: PathBuf,
         deadline: Time,
     ) -> Result<Self> {
+        let may_learn = spec.is_none();
+        let spec = spec.filter(|spec| spec.family.is_some());
         let mut m = HidppMouse {
+            may_learn,
             link: Link::new(transport, device, clock.clone()),
             hold_until: clock.now(),
             clock,

@@ -14,10 +14,40 @@ SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_MOUSE}=="1", ENV{ID_INPUT_KEY
 SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_MOUSE}=="1", ATTRS{id/vendor}=="046d", ATTRS{id/product}=="4099", TAG+="uaccess"
 SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_MOUSE}=="1", ATTRS{id/vendor}=="046d", ATTRS{id/product}=="c095", TAG+="uaccess"
 
-# Logitech mice in the maker's own language: only those in devices/ that say family = "hidpp". Of a
+# Logitech mice in the maker's own language: those in devices/ that say family = "hidpp", and the list below. Of a
 # receiver only the one part that speaks it, because on the others a keyboard types.
 # Logitech G502 X PLUS, its receiver and with a cable
 SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C547.????/hidraw/hidraw*", ATTRS{bInterfaceProtocol}=="00", TAG+="uaccess"
 SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C095.????/hidraw/hidraw*", TAG+="uaccess"
+
+# Mice that tell by themselves what their buttons do: DESCRIBE_THEMSELVES in
+# crates/model/src/device.rs. Only with a cable.
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C07D.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C07E.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C07F.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C080.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C081.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C082.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C083.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C084.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C085.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C086.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C087.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C088.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C08B.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C08C.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C08D.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C08E.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C08F.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C090.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C091.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C092.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C094.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C096.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C097.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C098.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C099.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C09D.????/hidraw/hidraw*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", DEVPATH=="*/0003:046D:C332.????/hidraw/hidraw*", TAG+="uaccess"
 
 LABEL="ratonera_end"

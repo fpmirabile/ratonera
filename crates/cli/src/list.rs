@@ -52,6 +52,11 @@ fn describe(folders: &Folders, mouse: &Connected) -> Vec<String> {
                 ". Not tried on a real one yet"
             }
         ),
+        (Some(_), None, _) => {
+            "How: directly, in the language of its maker, if it tells what its buttons do. \
+             Not tried on a real one yet"
+                .into()
+        }
         (_, _, Some(input)) if input.needs_consent => {
             "How: not yet. It is a mouse and a keyboard in one, and I do not read a keyboard \
              without your consent"
@@ -60,7 +65,9 @@ fn describe(folders: &Folders, mouse: &Connected) -> Vec<String> {
         (_, _, Some(_)) => "How: like any mouse (the buttons that your apps can see)".into(),
         _ => "How: not at all, because the system does not show how it moves".into(),
     }];
-    if mouse.spec.is_none() {
+    if mouse.spec.is_none() && mouse.hidpp.is_some() {
+        lines.push("Model: the mouse itself is asked for its name and its buttons".into());
+    } else if mouse.spec.is_none() {
         lines.push("Model: unknown. It works, but its buttons have no names".into());
     } else if mouse.spec != device::find(&mouse.id) {
         lines.push("Model: described in a file of your own. See: ratonera check".into());

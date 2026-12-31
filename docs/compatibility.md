@@ -5,7 +5,10 @@
 | Mouse | Tested on a real one | Buttons, macros, profiles | Battery | DPI and polling rate | Lighting | Special buttons, such as sniper |
 |---|---|---|---|---|---|---|
 | Logitech G502 X PLUS | Yes | Yes | Yes | Yes | Yes, new | Yes |
+| Other Logitech G mice with a cable: G102, G203, G302, G303, G402, G403, G502, G703, G705, G900, G903, G Pro, MX518 | Not yet | Yes | Yes | If the mouse allows it | No | If the mouse says what they do |
 | Any other mouse | Not yet | Yes | If Linux knows it | No | No | No |
+
+Those Logitech mice need no setting up: Ratonera asks the mouse what its buttons do. If a mouse does not say it, or is connected through its receiver, it works like any other mouse for now.
 
 You have another one? [Add it](adding-a-mouse.md), no programming needed, or [tell us](https://github.com/fpmirabile/ratonera/issues/new/choose) how it works, and it gets a line here.
 

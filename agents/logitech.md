@@ -70,6 +70,10 @@ Offsets begin at the first parameter byte; `W` is 16 bits, big-endian. **Bold fu
 - Directory: sector `0000`, entries `sector W, enabled, 0`, ends with `FFFF`; CRC-CCITT in the last two bytes [SOL/hidpp20.py:1638-1659]. A sector with a bad CRC is not interpreted.
 - In host mode the G502 X PLUS says profile 0 [real], so the file of what is owed keeps the number that was in use.
 
+- **A mouse without a file describes itself** (`learned.rs`). Sector `0101` is the first factory profile, in read-only memory [libratbag `hidpp20.c`, `HIDPP20_ROM_PROFILES_G402`], so what somebody stored with G HUB changes nothing. From byte 32 it has four bytes for each button [SOL/hidpp20.py, `OnboardProfile.from_bytes`]: `80 01 W` a mouse button, one bit each; `90 n` a function [libratbag `hidpp20.h`, `HIDPP20_BUTTON_*`]. One that we do not know is enough to leave the mouse to the generic path.
+  - That button n of the profile is slot n of 0x8110 is an [assumption], checked only by the two counts and by the left button (`Layout::confirm`). To try on a real G502 X PLUS: read `0101` and compare with its file.
+  - Only for `DESCRIBE_THEMSELVES` in `crates/model/src/device.rs`, with a cable: each needs a udev line, and a receiver can have a keyboard behind it. A file of the person comes first, also one that is not about this protocol.
+
 ### Lights
 **What a mouse can do with its lights, in which order to ask, and what the program does with it: `lights.md`.** 0x8071 and 0x8081 are in its sections 4, 5 and 8. What was seen on a real mouse is in `real-devices.md`.
 

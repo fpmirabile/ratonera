@@ -33,6 +33,30 @@ enum Stock {
     Nothing,
 }
 
+/// Written from the source and not from what the driver reads: libratbag `hidpp20.h`,
+/// `union hidpp20_button_binding` and `HIDPP20_BUTTON_SPECIAL_*`.
+impl Stock {
+    fn binding(&self) -> [u8; 4] {
+        let special = |function| [0x90, function, 0xFF, 0];
+        match self {
+            Stock::Click(code @ BTN_LEFT..=0x11F) => {
+                let [high, low] = (1u16 << (code - BTN_LEFT)).to_be_bytes();
+                [0x80, 1, high, low]
+            }
+            Stock::Scroll(MouseButton::ScrollLeft) => special(1),
+            Stock::Scroll(MouseButton::ScrollRight) => special(2),
+            Stock::Scroll(MouseButton::ScrollDown) => special(0x10),
+            Stock::Scroll(MouseButton::ScrollUp) => special(0x11),
+            Stock::Function(Factory::DpiUp) => special(3),
+            Stock::Function(Factory::DpiDown) => special(4),
+            Stock::Function(Factory::DpiCycle) => special(5),
+            Stock::Function(Factory::DpiShift) => special(7),
+            Stock::Function(Factory::NextProfile) => special(0x0A),
+            Stock::Click(_) | Stock::Scroll(_) | Stock::Nothing => [0xFF; 4],
+        }
+    }
+}
+
 struct Button {
     /// `None` for a button that the device file does not mention.
     id: Option<ButtonId>,
@@ -51,6 +75,8 @@ pub struct Firmware {
     stages: Vec<u16>,
     /// The sectors that keep the profiles.
     pub memory: Vec<Vec<u8>>,
+    /// In read-only memory. What each button does as sold.
+    factory_profile: Vec<u8>,
     pub profile: u8,
     unit: [u8; 10],
     name: String,
@@ -108,6 +134,7 @@ impl Firmware {
         };
         let mut firmware = Firmware {
             memory: memory(&stages),
+            factory_profile: stored_profile(&stages, &buttons),
             profile: 1,
             features: place_features(spec, setup, &mut random),
             unknowns: setup.unknowns,
@@ -528,7 +555,8 @@ impl Firmware {
             }
             (0x8100, 5) => {
                 let at = usize::from(u16::from_be_bytes([p[2], p[3]]));
-                let sector = self.memory.get(usize::from(wanted));
+                let factory = (wanted == 0x0101).then_some(&self.factory_profile);
+                let sector = factory.or_else(|| self.memory.get(usize::from(wanted)));
                 params(
                     sector
                         .and_then(|s| s.get(at..at + 16))
@@ -681,14 +709,18 @@ fn place_buttons(spec: &DeviceSpec, unnamed: u8, random: &mut super::Random) -> 
         .collect()
 }
 
-/// Polling rate, first step, step of DPI shift, five steps with the low byte first; the rest is not
-/// filled in. `sealed` adds the checksum (CRC-CCITT) at the end. Source: Solaar `hidpp20.py`,
+/// Polling rate, first step, step of DPI shift, five steps with the low byte first, and from byte 32
+/// four bytes for each button; the rest is not filled in. `sealed` adds the checksum (CRC-CCITT) at the end. Source: Solaar `hidpp20.py`,
 /// `OnboardProfile.from_bytes` and `to_bytes`.
-fn stored_profile(stages: &[u16]) -> Vec<u8> {
+fn stored_profile(stages: &[u16], buttons: &[Button]) -> Vec<u8> {
     let first = 1.min(stages.len().saturating_sub(1)) as u8;
     let mut bytes = vec![1, first, 0];
     let steps = stages.iter().copied().chain(std::iter::repeat(0));
     bytes.extend(steps.take(5).flat_map(u16::to_le_bytes));
+    if !buttons.is_empty() {
+        bytes.resize(32, 0);
+        bytes.extend(buttons.iter().take(16).flat_map(|b| b.stock.binding()));
+    }
     sealed(bytes)
 }
 
@@ -699,7 +731,7 @@ fn memory(stages: &[u16]) -> Vec<Vec<u8>> {
     let entry = |n| [0, n, u8::from(n <= PROFILES), 0];
     let list = (1..=SLOTS).flat_map(entry).collect();
     let mut memory = vec![sealed(list)];
-    memory.extend((0..PROFILES).map(|_| stored_profile(stages)));
+    memory.extend((0..PROFILES).map(|_| stored_profile(stages, &[])));
     memory.resize(SECTORS, vec![0xFF; SECTOR]);
     memory
 }

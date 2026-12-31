@@ -33,10 +33,15 @@ impl HidppMouse {
         self.key = Some(key);
         self.known.same_mouse = true;
         self.marker = Marker::new(&self.state_dir, key);
-        self.mouse.name = match &self.mouse.spec {
-            Some(spec) => spec.name.clone(),
-            None => self.name()?,
-        };
+        if self.mouse.spec.is_none() {
+            self.mouse.name = self.name()?;
+            if self.may_learn {
+                self.mouse.spec = self.learn()?;
+            }
+        }
+        if let Some(spec) = &self.mouse.spec {
+            self.mouse.name = spec.name.clone();
+        }
         self.battery_source = self.find_battery()?;
         if let Some(source) = self.battery_source {
             let reply = self.try_call(source.read())?;
@@ -357,7 +362,7 @@ impl HidppMouse {
     }
 
     /// `None` when the mouse does not let us read it.
-    fn stored_sector(&mut self, sector: u16, size: u16) -> Result<Option<Vec<u8>>> {
+    pub(super) fn stored_sector(&mut self, sector: u16, size: u16) -> Result<Option<Vec<u8>>> {
         let mut bytes = vec![];
         while bytes.len() < usize::from(size) {
             // The last part has to end with the sector, so it can repeat some of the one before.
