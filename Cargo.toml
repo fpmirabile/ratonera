@@ -44,7 +44,7 @@ rustix = { version = "1", features = ["event", "fs"] }
 # D-Bus. Never with its feature "async-io" alone: that keeps a thread which wakes up twice a second
 # (blocking 1.7.0), and we may not wake up while idle. Measured against others: see the docs of
 # ratonera-ipc.
-zbus = { version = "5.19", default-features = false, features = ["tokio"] }
+zbus = { version = "6.9", default-features = false, features = ["tokio"] }
 # What zbus runs on, in one thread of ours. zbus brings it anyway.
 tokio = { version = "1.37", default-features = false, features = ["rt", "sync", "time"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
