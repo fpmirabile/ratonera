@@ -54,7 +54,6 @@ jobs:
         env:
           TAG: ${{ needs.version.outputs.tag }}
       - run: rustup toolchain install 1.95 --profile minimal && rustup default 1.95 # for the window
-      - run: cargo test --workspace --locked
       - run: ./packaging/get-nfpm.sh
       - run: ./packaging/build.sh
       # All systems once; the other processor only proves that its package installs.
@@ -69,12 +68,21 @@ jobs:
   attach:
     needs: [version, build]
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
     permissions:
+      actions: read # the result of the tests
       contents: write
       id-token: write
       attestations: write
     steps:
+      # The new version is in Cargo.toml, so ci.yml runs for this commit too, beside the build.
+      - name: The tests of this commit have passed
+        run: |
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --json databaseId --jq '.[0].databaseId')
+          [ -n "$run" ] || { echo "::error::The tests have not run for this commit."; exit 1; }
+          gh run watch "$run" --repo "$GITHUB_REPOSITORY" --interval 15 --exit-status >/dev/null
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.version.outputs.tag }}
