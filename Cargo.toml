@@ -1,0 +1,79 @@
+[workspace]
+resolver = "3"
+members = ["crates/model", "crates/ipc", "crates/engine", "crates/input", "crates/proto", "crates/sim", "crates/fakes", "crates/daemon", "crates/cli", "crates/ui"]
+
+[workspace.package]
+version = "0.6.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.91"
+repository = "https://github.com/fpmirabile/ratonera"
+publish = false # installed as a program, never as a library
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+# `clippy::unwrap_used` stands in the lib.rs of a crate (main.rs in cli) and not here, because tests may
+# use it. sim and ui do not have it.
+[workspace.lints.clippy]
+allow_attributes_without_reason = "warn"
+dbg_macro = "warn"
+fn_params_excessive_bools = "warn"
+large_futures = "warn"
+manual_let_else = "warn"
+match_wildcard_for_single_variants = "warn"
+
+[workspace.dependencies]
+ratonera-model = { path = "crates/model" }
+ratonera-ipc = { path = "crates/ipc" }
+ratonera-engine = { path = "crates/engine" }
+ratonera-input = { path = "crates/input" }
+ratonera-proto = { path = "crates/proto" }
+ratonera-sim = { path = "crates/sim" }
+ratonera-fakes = { path = "crates/fakes" }
+ratonera-daemon = { path = "crates/daemon" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+toml = "1"
+include_dir = "0.7"
+# Grab and uinput for the generic path.
+evdev = "0.13"
+# poll and flock for hidraw; poll for evdev.
+rustix = { version = "1", features = ["event", "fs"] }
+# D-Bus. Never with its feature "async-io" alone: that keeps a thread which wakes up twice a second
+# (blocking 1.7.0), and we may not wake up while idle. Measured against others: see the docs of
+# ratonera-ipc.
+zbus = { version = "5.19", default-features = false, features = ["tokio"] }
+# What zbus runs on, in one thread of ours. zbus brings it anyway.
+tokio = { version = "1.37", default-features = false, features = ["rt", "sync", "time"] }
+proptest = { version = "1", default-features = false, features = ["std"] }
+
+[profile.dev]
+debug = "line-tables-only"
+
+# The tests spend their time in the libraries that draw the window and in these two of ours, and
+# take less than half as long this way. The libraries are not built again after a change. The rest
+# of ours would be, and costs more there than the tests win.
+[profile.dev.package."*"]
+opt-level = 1
+[profile.dev.package.ratonera-proto]
+opt-level = 1
+[profile.dev.package.ratonera-sim]
+opt-level = 1
+
+[profile.release]
+# 2.8 MB less for both programs than with 3. What our code adds to each movement of a mouse stays
+# at about 0.1 microseconds, next to the calls into Linux.
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+# Not panic = "abort": a panic on one mouse must not stop the others.
+
+# For the window, which is mostly library. "z" and "abort" save 2.4 MB against "s" alone, and it draws
+# as fast (crates/ui/examples/measure.rs). It keeps nothing of its own that a panic could lose.
+[profile.window]
+inherits = "release"
+opt-level = "z"
+panic = "abort"

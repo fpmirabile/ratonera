@@ -1,0 +1,24 @@
+[package]
+name = "ratonera-proto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Mice in the language of their maker"
+
+[dependencies]
+ratonera-model.workspace = true
+# "net": in a program without access to real mice, the node of a mouse is a socket.
+rustix = { workspace = true, features = ["net"] }
+# For what `hand_back` must find after a crash.
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

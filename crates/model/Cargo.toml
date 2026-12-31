@@ -1,0 +1,25 @@
+[package]
+name = "ratonera-model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Shared types, configuration and device files"
+
+[features]
+# Lets a program open real mice. Never on in a test: see `REAL_MICE`.
+real-mice = []
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+include_dir.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,13 @@
+/target
+*.log
+# Raw answers of your own mouse, which have its serial number in them.
+/hardware-private/
+/dist/
+*.pkg.tar.*
+/packaging/arch/src/
+/packaging/arch/pkg/
+/packaging/arch/*.tar.gz
+
+# Drawn again at any time: cargo run -p ratonera-ui --example images. Those of the documents come
+# from --example readme and are kept in docs/images.
+/crates/ui/images/

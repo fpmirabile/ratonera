@@ -1,0 +1,268 @@
+import { Theme, Focus, Shapes, Tip, TipSide } from "theme.slint";
+import { Action, Field, Handle, IconButton, Press, Ring, Sheet } from "controls.slint";
+import { Page } from "page.slint";
+
+// How fast, from the slowest to the fastest. The handle is the speed in use, and the hollow marks
+// are the steps that the buttons of the mouse go through. A click on a mark or its number uses it,
+// and dragging changes it. The mouse gets the new speed when the hand lets go: the pointer would
+// run away from the handle otherwise.
+component Ruler inherits Rectangle {
+    in property <string> label;
+    // What the hand would choose here; empty while it does not drag.
+    out property <string> dragged: self.is-dragging ? Page.speed-at(self.hand) : "";
+
+    // The middle of the track.
+    property <length> line: 20px;
+    // As far as a step goes with its number.
+    property <length> foot: 36px;
+    // See `Page.under-hand`.
+    property <int> taken;
+    // The hand has moved, so it is no click any more.
+    property <bool> has-moved;
+    property <bool> is-dragging: self.has-moved && Page.held-on-ruler != -2;
+    property <length> from;
+    // Where the hand holds the handle, so that it does not jump under it.
+    property <float> grip;
+    property <float> pointed: touch.at / max(1px, self.width);
+    property <float> hand: (self.pointed + self.grip).clamp(0, 1);
+    property <int> under: Page.under-hand(touch.at, touch.mouse-y > self.line + 12px);
+    property <int> over: touch.has-hover && !touch.pressed ? self.under : -2;
+
+    height: 56px;
+    changed width => { Page.arrange-ruler(self.width); }
+    init => { Page.arrange-ruler(self.width); }
+
+    property <string> about-step: "Click to use, drag or press the arrow keys to move" + (Page.steps.length > 1 ? ", Delete to remove" : "");
+    property <int> asked;
+    changed over => {
+        if (self.over >= 0) {
+            self.asked = Tip.ask(self.about-step, { x: self.absolute-position.x + Page.steps[self.over].place * self.width - 7px, y: self.absolute-position.y + self.line - 7px }, 14px, self.foot + 7px, TipSide.below, false);
+        } else {
+            Tip.end(self.asked);
+        }
+    }
+
+    // Of the whole ruler.
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: Page.speed;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-value-step: 1;
+    accessible-action-increment => { Page.change-speed(true); }
+    accessible-action-decrement => { Page.change-speed(false); }
+    forward-focus: keys;
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.RightArrow || event.text == Key.UpArrow) {
+                Page.change-speed(true);
+                return accept;
+            }
+            if (event.text == Key.LeftArrow || event.text == Key.DownArrow) {
+                Page.change-speed(false);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    property <length> now: (Page.held-on-ruler == -1 && root.is-dragging ? root.hand : Page.speed-place) * root.width;
+    Rectangle {
+        x: -4px;
+        y: root.line - 4px;
+        width: root.width + 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.up;
+        Rectangle { x: 0; width: root.now + 4px; border-radius: 4px; background: Theme.accent; }
+    }
+    for tick in Page.scale : Text {
+        x: (tick.x - self.width / 2).clamp(-4px, root.width + 4px - self.width);
+        y: root.line + 17px;
+        text: tick.label;
+        font-size: Theme.small;
+        color: Theme.dim;
+        accessible-role: none;
+    }
+    for step[i] in Page.steps : Press {
+        property <bool> moves: Page.held-on-ruler == i && root.is-dragging;
+        x: (self.moves ? root.hand : step.place) * root.width - self.width / 2;
+        y: root.line - self.height / 2;
+        width: 14px;
+        height: 14px;
+        label: "Step " + step.label + " DPI";
+        tip: root.about-step;
+        tip-height: self.height / 2 + root.foot - 4px;
+        returns: "step" + i;
+        accessible-item-selectable: true;
+        accessible-item-selected: step.now;
+        border-radius: 7px;
+        border-width: 2.5px;
+        border-color: root.over == i || self.moves ? Theme.ink : self.x + 7px < root.now ? Theme.accent : Theme.dim;
+        background: Theme.card;
+        clicked => { Page.use-step(i); }
+        key(event) => {
+            if (event.text == Key.RightArrow || event.text == Key.UpArrow) {
+                Page.nudge-step(i, true);
+                self.has-moved();
+                return accept;
+            }
+            if (event.text == Key.LeftArrow || event.text == Key.DownArrow) {
+                Page.nudge-step(i, false);
+                self.has-moved();
+                return accept;
+            }
+            if (event.text == Key.Delete) {
+                Page.remove-step(i);
+                // The last one leaves its place to nobody.
+                if (i >= Page.steps.length) { Focus.back = "step" + (i - 1); }
+                return accept;
+            }
+            reject
+        }
+        if !self.moves : Text {
+            // Not under its mark where there is no room.
+            x: step.x - step.place * root.width + parent.width / 2 - self.width / 2;
+            y: 24px;
+            text: step.label;
+            font-size: Theme.small;
+            font-weight: step.now ? 700 : 400;
+            color: step.now || root.over == i ? Theme.ink : Theme.dim;
+            accessible-role: none;
+        }
+    }
+    handle := Handle {
+        x: root.now - self.width / 2;
+        y: root.line - self.height / 2;
+        hover: root.over == -1 || root.is-dragging;
+    }
+    if root.is-dragging : Rectangle {
+        x: (root.hand * root.width - self.width / 2).clamp(0px, root.width - self.width);
+        y: root.line - 44px;
+        width: value.preferred-width + 20px;
+        height: 26px;
+        border-radius: 13px;
+        background: Theme.ink;
+        value := Text { text: root.dragged; font-size: Theme.hint; font-weight: 700; color: Theme.ground; accessible-role: none; }
+    }
+    touch := TouchArea {
+        x: -12px;
+        width: root.width + 24px;
+        mouse-cursor: pointer;
+        // Its own place begins outside of the ruler.
+        property <length> at: self.mouse-x - 12px;
+        moved => {
+            if (self.pressed && abs(self.mouse-x - root.from) > 3px) { root.has-moved = true; }
+        }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                Focus.visible = false;
+                Page.typed();
+                root.from = self.mouse-x;
+                root.taken = Page.under-hand(self.at, self.mouse-y > root.line + 12px);
+                Page.hold(root.taken);
+                root.grip = root.taken == -2 ? 0 : (root.taken == -1 ? Page.speed-place : Page.steps[root.taken].place) - root.pointed;
+                // The handle comes to the hand.
+                root.has-moved = root.taken == -2;
+            }
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
+                Page.let-go(root.hand, root.has-moved);
+                root.has-moved = false;
+            }
+            if (event.kind == PointerEventKind.cancel) { root.has-moved = false; }
+        }
+    }
+    if keys.has-focus && Focus.visible : Ring {
+        x: handle.x;
+        y: handle.y;
+        width: handle.width;
+        height: handle.height;
+        corner: 12px;
+    }
+}
+
+// A number, to read and to type, and room beside it for the hand.
+export component Bar inherits Sheet {
+    in property <string> title;
+    in property <string> text;
+    // Without a unit the title says what the number is.
+    in property <string> unit;
+    // Where the room begins.
+    out property <length> from: 204px;
+    callback edited(string);
+    // With the arrow keys.
+    callback nudged(bool);
+    property <bool> low: self.height < 80px;
+    property <bool> is-named: root.unit == "";
+    if root.text != "" && root.is-named : Text {
+        x: Theme.inset;
+        y: root.low ? 8px : 16px;
+        text: root.title;
+        font-size: Theme.hint;
+        color: Theme.dim;
+        accessible-role: none;
+    }
+    if root.text != "" : number := Field {
+        x: Theme.inset - self.margin;
+        y: (root.height - self.height) / 2 + (!root.is-named ? 0px : root.low ? 9px : 12px);
+        width: max(48px, min(self.needs, root.from - 40px));
+        height: root.is-named ? Theme.control : root.low ? 40px : 52px;
+        margin: 10px;
+        size: root.is-named ? 25px : root.low ? 26px : Theme.value;
+        strong: true;
+        plain: transparent;
+        over: Theme.up;
+        label: root.title;
+        text: root.text;
+        edited(text) => { root.edited(text); }
+        key(event) => {
+            if (event.text == Key.UpArrow || event.text == Key.DownArrow) {
+                root.nudged(event.text == Key.UpArrow);
+                return accept;
+            }
+            reject
+        }
+        if root.unit != "" : Text {
+            x: parent.width + 2px;
+            y: (parent.height - self.height) / 2 + (root.low ? 3px : 5px);
+            text: root.unit;
+            font-size: Theme.body-text;
+            color: Theme.dim;
+            accessible-role: none;
+        }
+    }
+    @children
+}
+
+export component SpeedBar inherits Bar {
+    in property <bool> has-options;
+    text: !Page.has-speed ? "" : ruler.dragged != "" ? ruler.dragged : Page.speed;
+    edited(text) => { Page.typing-speed(text); }
+    nudged(more) => { Page.change-speed(more); }
+    if !Page.has-speed : Text { x: Theme.inset; text: "This mouse keeps its own speed"; font-size: Theme.body-text; color: Theme.dim; }
+    ruler := Ruler {
+        visible: Page.has-speed;
+        x: root.from;
+        y: (root.height - self.height) / 2 + 3px;
+        width: root.width - self.x - (!root.has-options ? 52px : Page.is-dpi ? 96px : 190px);
+        label: root.title;
+    }
+    if root.has-options && Page.is-dpi : IconButton {
+        x: root.width - self.width - Theme.inset;
+        icon: Shapes.options;
+        plain: Theme.up;
+        over: Theme.higher;
+        label: "DPI options";
+        returns: "options";
+        clicked => { Page.show-pointer-options(); }
+    }
+    // The only one there is without a DPI, so it has its name.
+    if root.has-options && !Page.is-dpi : Action {
+        x: root.width - self.width - Theme.inset;
+        width: self.min-width;
+        text: "Polling rate";
+        returns: "options";
+        clicked => { Page.show-pointer-options(); }
+    }
+}

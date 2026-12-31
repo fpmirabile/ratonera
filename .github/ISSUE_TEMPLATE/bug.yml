@@ -1,0 +1,45 @@
+name: Something does not work
+description: A button, a setting, the window, the installation or anything else
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Readable in less than 2 minutes, straight to the point, no AI slop. Fill in every field that has a star.
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, what happened, and what did you expect?
+      description: One to three sentences are enough.
+      placeholder: I set the Forward button to Copy. It still goes forward in Firefox. I expected it to copy.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What does this command say?
+      description: |
+        It shows your mice, your Linux and your desktop, without serial numbers. Read it before you send it.
+        ```
+        sh -c '(ratonera status; ratonera list; . /etc/os-release; echo "$PRETTY_NAME, $XDG_CURRENT_DESKTOP, $XDG_SESSION_TYPE") 2>&1 | sed "s|$HOME|~|g"'
+        ```
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Which version?
+      description: What `ratonera --version` says. If you built it yourself, also what `git rev-parse --short HEAD` says in its folder.
+      placeholder: 0.6.0, 1a2b3c4
+    validations:
+      required: true
+  - type: input
+    id: again
+    attributes:
+      label: When does it happen?
+      placeholder: Every time. Or only after the mouse was switched off
+  - type: textarea
+    id: more
+    attributes:
+      label: A picture or the logs, if they help
+      description: '"View logs" in Settings shows them, with a button to copy.'

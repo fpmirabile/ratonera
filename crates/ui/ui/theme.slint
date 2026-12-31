@@ -1,0 +1,139 @@
+// The colours and measures of agents/window.md, "Look". The test `contrast` checks these colours.
+import { Palette } from "std-widgets.slint";
+import "../assets/fonts/NotoSans-Regular.ttf";
+import "../assets/fonts/NotoSans-Bold.ttf";
+
+export global Theme {
+    // Follows the desktop.
+    in property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+
+    // Under everything, the column beside it, and what lies on both.
+    out property <color> ground: dark ? #18211d : #eef2f0;
+    out property <color> side: dark ? #1f4537 : #cfe3d8;
+    out property <color> card: dark ? #24302a : #ffffff;
+    // What can be pressed on a card, and the same under the pointer.
+    out property <color> up: dark ? #33423a : #e2e9e5;
+    out property <color> higher: dark ? #41534a : #d2ddd7;
+    // The page that is open, in the column, and a line there under the pointer.
+    out property <color> here: dark ? #2d5d4b : #b5d3c3;
+    out property <color> near: dark ? #265142 : #c2dbcf;
+
+    // Over the page for a moment.
+    out property <color> float: dark ? #3c4d44 : #ffffff;
+    out property <color> float-near: dark ? #475a50 : #e2e9e5;
+
+    out property <color> ink: dark ? #f4f7f5 : #14211b;
+    out property <color> dim: dark ? #b4c5bc : #4d6157;
+    // The same in the column.
+    out property <color> side-dim: dark ? #c3d4ca : #3f5247;
+    out property <color> fault: dark ? #ff9a85 : #9c2a17;
+
+    // On, or chosen.
+    out property <color> accent: dark ? #58b98a : #1b7a54;
+    out property <color> on-accent: dark ? #0b2118 : #ffffff;
+    // Only what the person has changed, always together with bold letters.
+    out property <color> changed: #f2c14b;
+    out property <color> on-changed: #2b2005;
+    // The same as a thin line.
+    out property <color> changed-line: dark ? #f2c14b : #8a5f00;
+
+    // The mouse: the place where it stands, its body, its buttons, and the lines on it.
+    out property <color> hole: dark ? #1f2b25 : #dfe7e3;
+    out property <color> body: dark ? #3b4d44 : #d3ddd7;
+    out property <color> key: dark ? #54695e : #b4c3bb;
+    out property <color> line: dark ? #93aa9f : #5f756a;
+
+    // Behind the letter of a profile. They mean nothing.
+    out property <[color]> tiles: [#3f7d68, #9a6526, #4a6fa5, #8a5a9e, #a8505a, #5b752c, #2d7a89, #6a6f7a];
+
+    out property <length> small: 12px;
+    out property <length> hint: 13px;
+    out property <length> body-text: 14px;
+    out property <length> heading: 16px;
+    out property <length> title: 18px;
+    out property <length> name: 23px;
+    out property <length> value: 34px;
+
+    // Corners: of a card, and of what lies on one.
+    out property <length> round: 24px;
+    out property <length> rounded: 14px;
+
+    // The frame that all pages have; `MainWindow` draws it. No page is wider, so everything stays
+    // where it is from one page to the next.
+    out property <length> page: 960px;
+    // From the edges of the window beside the column.
+    out property <length> margin: 24px;
+    out property <length> small-margin: 16px;
+    // Between two cards.
+    out property <length> gap: 14px;
+    // From the edge of a card to its words, and to a list on it, whose lines have room of their own
+    // beside their words.
+    out property <length> inset: 24px;
+    out property <length> list-inset: 10px;
+    // Of a line on a card, and of anything that is pressed or typed in.
+    out property <length> line-height: 44px;
+    out property <length> control: 36px;
+    // Beside what can be scrolled, for the mark that says so.
+    out property <length> scroll-mark: 10px;
+}
+
+// The shapes, 20 wide and high, to be drawn with a line of 2.
+export global Shapes {
+    out property <string> choose: "M 6 8 L 10 4 L 14 8 M 6 12 L 10 16 L 14 12";
+    out property <string> plus: "M 10 4 V 16 M 4 10 H 16";
+    out property <string> minus: "M 4 10 H 16";
+    out property <string> close: "M 5 5 L 15 15 M 15 5 L 5 15";
+    out property <string> check: "M 4 10.5 L 8.5 15 L 16 6";
+    out property <string> forward: "M 8 5 L 13 10 L 8 15";
+    out property <string> find: "M 13.5 8.5 A 5 5 0 1 1 3.5 8.5 A 5 5 0 1 1 13.5 8.5 M 12.2 12.2 L 16.5 16.5";
+    out property <string> options: "M 2 6 H 4.5 M 10.5 6 H 18 M 10.5 6 A 3 3 0 1 1 4.5 6 A 3 3 0 1 1 10.5 6 M 2 14 H 9.5 M 15.5 14 H 18 M 15.5 14 A 3 3 0 1 1 9.5 14 A 3 3 0 1 1 15.5 14";
+    out property <string> settings: "M 15 10 A 5 5 0 1 1 5 10 A 5 5 0 1 1 15 10 M 15 10 H 18.5 M 5 10 H 1.5 M 10 5 V 1.5 M 10 15 V 18.5 M 13.5 6.5 L 16 4 M 6.5 6.5 L 4 4 M 13.5 13.5 L 16 16 M 6.5 13.5 L 4 16";
+    out property <string> sidebar: "M 5 3 H 15 A 3 3 0 0 1 18 6 V 14 A 3 3 0 0 1 15 17 H 5 A 3 3 0 0 1 2 14 V 6 A 3 3 0 0 1 5 3 M 7.5 3 V 17";
+    out property <string> warning: "M 10 3.5 V 10.5 M 9.4 15.5 A 0.6 0.6 0 1 1 10.6 15.5 A 0.6 0.6 0 1 1 9.4 15.5";
+}
+
+// Where the keyboard is.
+export global Focus {
+    // Whether the last thing used was the keyboard: only then the ring helps and does not disturb.
+    in-out property <bool> visible;
+    // Takes the focus back to where something was opened: the name that a `Press` has there,
+    // which for a label is the place of its button.
+    in-out property <string> back;
+}
+
+// Where there is nothing that one looks at together with the thing.
+export enum TipSide { below, left, right }
+
+// What a thing does, in a few words beside it: under the pointer after a moment, and at once with
+// the keyboard. `MainWindow` draws it. A screen reader gets the same words as the description.
+export global Tip {
+    out property <string> text;
+    // What it speaks of, in the window.
+    out property <length> x;
+    out property <length> y;
+    out property <length> width;
+    out property <length> height;
+    out property <TipSide> side;
+    in-out property <bool> shown;
+    property <int> count;
+    // Returns what `end` needs.
+    public function ask(text: string, at: Point, width: length, height: length, side: TipSide, at-once: bool) -> int {
+        root.text = text;
+        root.x = at.x;
+        root.y = at.y;
+        root.width = width;
+        root.height = height;
+        root.side = side;
+        root.shown = at-once;
+        root.count += 1;
+        root.count
+    }
+    // Unless another one has come first.
+    public function end(asked: int) {
+        if (root.count == asked) { root.clear(); }
+    }
+    public function clear() {
+        root.text = "";
+        root.shown = false;
+    }
+}

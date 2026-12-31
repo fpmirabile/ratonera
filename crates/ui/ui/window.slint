@@ -1,0 +1,312 @@
+import { Palette } from "std-widgets.slint";
+import { Theme, Focus, Shapes, Tip, TipSide } from "theme.slint";
+import { Action, Floating, Press, Told } from "controls.slint";
+import { Page, PanelKind, Middle, Question, ButtonRow, Tick, Choice, Offered, Card, Profile, Status, Charge, Found, Place, Stage, StartLine, Lamp, Swatch, SlideKind, Slider, NumberKind, Step, Finds } from "page.slint";
+import { Sidebar } from "sidebar.slint";
+import { ProfileMenu, Profiles } from "profiles.slint";
+import { MouseDrawing } from "mouse.slint";
+import { SpeedBar } from "speed.slint";
+import { Panel } from "panel.slint";
+import { Lights } from "lights.slint";
+import { Macros } from "macros.slint";
+import { Touchpad } from "touchpad.slint";
+import { Settings } from "settings.slint";
+import { Notice, Bars } from "notice.slint";
+
+export { Palette, Theme, Focus, Tip, TipSide, Page, PanelKind, Middle, Question, ButtonRow, Tick, Choice, Offered, Card, Profile, Status, Charge, Found, Place, Stage, StartLine, Lamp, Swatch, SlideKind, Slider, NumberKind, Step, Finds }
+
+component Tab inherits Press {
+    in property <string> text;
+    in property <bool> here;
+    label: text;
+    accessible-role: AccessibleRole.tab;
+    accessible-item-selectable: true;
+    accessible-item-selected: here;
+    ring-gap: -2px;
+    height: 40px;
+    min-width: words.preferred-width + 28px;
+    horizontal-stretch: 0;
+    border-radius: 12px;
+    background: !root.here && (self.down || self.hover) ? Theme.up : transparent;
+    words := Text {
+        text: root.text;
+        font-size: Theme.heading;
+        font-weight: root.here ? 700 : 400;
+        color: root.here || root.hover ? Theme.ink : Theme.dim;
+        accessible-role: none;
+    }
+    if root.here : Rectangle {
+        x: 14px;
+        y: root.height - 5px;
+        width: root.width - 28px;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+}
+
+// The title and a line about it at the left, always at the same height, and at the right the parts of
+// the page or its button.
+component Header inherits Rectangle {
+    in property <bool> low;
+    in property <bool> has-tabs;
+    // A message has the place of the title.
+    in property <bool> covered;
+    title := Told {
+        x: 0;
+        y: root.low ? 6px : 18px;
+        width: (root.has-tabs ? tabs.x - 8px : Page.middle == Middle.profiles ? root.width - 160px : root.width) - self.x;
+        height: words.preferred-height;
+        visible: !root.covered;
+        tip: words.preferred-width > words.width ? Page.title : "";
+        words := Text {
+            width: 100%;
+            text: Page.title;
+            font-size: root.low ? 20px : Theme.name;
+            font-weight: 700;
+            color: Theme.ink;
+            overflow: elide;
+        }
+    }
+    Text {
+        visible: !root.covered;
+        x: 0;
+        y: title.y + title.height;
+        width: title.width;
+        text: Page.status + (Page.battery.text == "" ? "" : " · " + Page.battery.text);
+        font-size: Theme.hint;
+        color: Page.battery.low ? Theme.fault : Theme.dim;
+        overflow: elide;
+    }
+    tabs := HorizontalLayout {
+        // The words of the last one end where the cards do.
+        x: root.width - self.width + 14px;
+        width: self.preferred-width;
+        for name[i] in root.has-tabs ? Page.tabs : [] : VerticalLayout {
+            alignment: center;
+            Tab {
+                text: name;
+                here: i == Page.tab;
+                clicked => { Page.turn-to(i); }
+            }
+        }
+    }
+    if Page.middle == Middle.profiles : Action {
+        x: root.width - self.width;
+        width: self.min-width;
+        text: "New profile";
+        icon: Shapes.plus;
+        returns: "new-profile";
+        clicked => { Page.new-profile(); }
+    }
+}
+
+// What cannot be seen anywhere else, for a moment. Always in the place of the title, where nothing can
+// be clicked.
+component Toast inherits Rectangle {
+    visible: Page.said != "";
+    width: min(400px, words.preferred-width + 40px);
+    height: max(40px, words.height + 16px);
+    border-radius: 20px;
+    background: Theme.ink;
+    TouchArea { }
+    words := Text {
+        x: 20px;
+        width: root.width - 40px;
+        height: self.preferred-height;
+        text: Page.said;
+        font-size: Theme.body-text;
+        color: Theme.ground;
+        wrap: word-wrap;
+        accessible-live-region: polite;
+    }
+}
+
+// What `Tip` says, beside the thing it speaks of and never over it.
+component TipBox inherits Rectangle {
+    in property <length> window-width;
+    in property <length> window-height;
+    // Of the page only, beside the panel.
+    in property <length> page-width;
+    property <length> end: Tip.x < root.page-width ? root.page-width : root.window-width;
+    property <length> below: Tip.y + Tip.height + 6px;
+    property <length> left: Tip.x - root.width - 6px;
+    property <length> right: Tip.x + Tip.width + 6px;
+    // Without room there it lies on the drawing, where there are no words.
+    property <bool> on-left: Tip.side == TipSide.left ? root.left >= 4px : root.right + root.width > root.page-width - 4px;
+    // On one line under the ruler, where there is no room for more.
+    width: min(Tip.side == TipSide.below ? 460px : 300px, words.preferred-width + 24px);
+    height: words.preferred-height + 14px;
+    x: Tip.side != TipSide.below ? (root.on-left ? root.left : root.right)
+        : (Tip.x + Tip.width / 2 - self.width / 2).clamp(8px, max(8px, root.end - self.width - 8px));
+    y: Tip.side != TipSide.below ? (Tip.y + (Tip.height - root.height) / 2).clamp(4px, root.window-height - root.height - 4px)
+        : root.below + root.height > root.window-height - 4px ? Tip.y - root.height - 6px : root.below;
+    background: Theme.ink;
+    border-radius: 10px;
+    words := Text {
+        x: 12px;
+        width: root.width - 24px;
+        text: Tip.text;
+        font-size: Theme.small;
+        color: Theme.ground;
+        wrap: word-wrap;
+        accessible-role: none;
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Ratonera";
+    // For X11. On Wayland the desktop finds it through the `.desktop` file.
+    icon: @image-url("../../../packaging/icons/io.github.ratonera.svg");
+    background: Theme.ground;
+    default-font-family: "Noto Sans";
+    default-font-size: Theme.body-text;
+    preferred-width: 1080px;
+    // Full HD at 150 % is 720 high, less the bar of the desktop and the title.
+    preferred-height: 620px;
+    min-width: 880px;
+    // What a screen of 1920x1080 at 200 % has left beside a panel and a title.
+    min-height: 460px;
+
+    // Everything around the page is lower then, so that all of the mouse stays in sight.
+    property <bool> low: self.height < 560px;
+    // Without room for the wide column. Beside the panel in which buttons are named, there are labels
+    // too.
+    property <bool> is-small: self.width < 1000px || (Page.describing && self.width < 1240px);
+    property <bool> is-folded: root.is-small || Page.sidebar-is-folded;
+    property <length> wide-column: 240px;
+    property <length> column: root.is-folded ? 76px : root.wide-column;
+    property <bool> is-over: Page.sidebar-is-over && root.is-small;
+    changed is-small => { Page.sidebar-is-over = false; }
+    changed is-over => { Page.moved(); }
+
+    // The frame: the same on every page.
+    property <length> margin: root.low ? Theme.small-margin : Theme.margin;
+    property <length> page: min(Theme.page, root.width - root.column - 2 * root.margin);
+    property <length> left: root.column + (root.width - root.column - root.page) / 2;
+    property <length> header: root.low ? 56px : 84px;
+    property <length> bar: root.low ? 72px : 92px;
+    property <length> panel: (self.width * 0.3).clamp(320px, 360px);
+    property <bool> is-mouse: Page.middle == Middle.buttons || Page.middle == Middle.lights || Page.middle == Middle.macros;
+    property <bool> has-panel: Page.panel != PanelKind.closed;
+    // The line that asks for a button takes its place where both have no room.
+    property <bool> has-bar: root.is-mouse && !Page.describing && (Page.has-speed || Page.has-pointer-options) && !(root.low && Page.placing);
+    // Below what is in the middle.
+    property <length> foot: root.has-bar ? Theme.gap : root.margin;
+
+    function toggle-sidebar() {
+        if (root.is-small) {
+            Page.sidebar-is-over = !Page.sidebar-is-over;
+        } else {
+            Page.sidebar-is-folded = !Page.sidebar-is-folded;
+            Page.keep-sidebar(Page.sidebar-is-folded);
+            Page.moved();
+        }
+        Focus.back = Page.sidebar-is-over ? "sidebar-over" : "sidebar";
+    }
+
+    // To another page: it would lie over that.
+    function leave-sidebar() { Page.sidebar-is-over = false; }
+
+    public function take-keyboard() { keys.focus(); }
+
+    // The button of a notice takes the keyboard, and would take it along when it goes.
+    property <bool> has-notice-button: Page.middle == Middle.notice && Page.notice-button != "";
+    changed has-notice-button => { if (!self.has-notice-button) { keys.focus(); } }
+
+    Timer {
+        interval: 500ms;
+        running: Tip.text != "" && !Tip.shown;
+        triggered => { Tip.shown = true; }
+    }
+
+    keys := FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+        init => { self.focus(); }
+        capture-key-pressed(event) => {
+            Focus.visible = true;
+            reject
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                if (Page.sidebar-is-over) { root.toggle-sidebar(); } else { Page.back(); }
+                return accept;
+            }
+            reject
+        }
+        KeyBinding { keys: @keys(Control + Z); activated => { Page.undo(); } }
+        KeyBinding { keys: @keys(Control + Shift + Z); activated => { Page.redo(); } }
+        KeyBinding { keys: @keys(Control + Q); activated => { Page.quit(); } }
+        KeyBinding { keys: @keys(Control + P); activated => { root.leave-sidebar(); Page.open-profiles(); if (!Page.profile-menu-is-open) { Focus.back = "profiles"; } } }
+        KeyBinding { keys: @keys(Control + B); activated => { root.toggle-sidebar(); } }
+        KeyBinding { keys: @keys(Control + "1"); activated => { root.leave-sidebar(); Page.turn-to(0); } }
+        KeyBinding { keys: @keys(Control + "2"); activated => { root.leave-sidebar(); Page.turn-to(1); } }
+        KeyBinding { keys: @keys(Control + "3"); activated => { root.leave-sidebar(); Page.turn-to(2); } }
+
+        // Only a screen reader says it: the others see it where it was changed.
+        Text { x: 0; y: 0; width: 1px; height: 1px; color: transparent; overflow: clip; text: Page.announced; accessible-live-region: polite; }
+        sidebar := Sidebar { visible: !root.is-over; x: 0; y: 0; width: root.column; height: root.height; narrow: root.is-folded; low: root.low; toggled => { root.toggle-sidebar(); } }
+        VerticalLayout {
+            // The window does not ask it how large to be, so it can ask the window.
+            x: root.left;
+            y: 0;
+            width: root.page;
+            height: root.height;
+            Header { covered: toast.visible; height: root.header; low: root.low; has-tabs: root.is-mouse && !Page.describing; }
+            if Page.troubles.length > 0 && Page.middle != Middle.notice : Bars { low: root.low; most: root.height * 0.35; }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: root.has-panel ? Theme.gap : 0px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    if Page.middle == Middle.notice : Notice { }
+                    if Page.middle == Middle.buttons : MouseDrawing { low: root.low; alone: root.has-panel && !Page.describing; }
+                    if Page.middle == Middle.lights : Lights { foot: root.foot; }
+                    if Page.middle == Middle.macros : Macros { foot: root.foot; }
+                    if Page.middle == Middle.touchpad : Touchpad { foot: root.foot; bar: root.bar; }
+                    if Page.middle == Middle.profiles : Profiles { foot: root.foot; }
+                    if Page.middle == Middle.settings : Settings { foot: root.foot; }
+                }
+                if root.has-panel : VerticalLayout {
+                    padding-bottom: root.foot;
+                    Panel { width: root.panel; low: root.low; roomy: root.height >= 700px; }
+                }
+            }
+            if root.has-bar : VerticalLayout {
+                padding-bottom: root.margin;
+                SpeedBar {
+                    height: root.bar;
+                    title: Page.is-dpi ? "DPI" : "Pointer speed";
+                    unit: Page.is-dpi ? "DPI" : "";
+                    has-options: Page.has-pointer-options;
+                }
+            }
+        }
+        if root.is-over : TouchArea {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            clicked => { root.toggle-sidebar(); }
+            // A click on it, beside a line, does not close it.
+            TouchArea { x: 0; width: root.wide-column; }
+            Floating {
+                // Only the edge towards the page is in sight.
+                x: -1px;
+                y: -1px;
+                width: root.wide-column + 2px;
+                height: root.height + 2px;
+                Sidebar { x: 1px; y: 1px; width: root.wide-column; height: root.height; is-over: true; low: root.low; toggled => { root.toggle-sidebar(); } }
+            }
+        }
+        if Page.profile-menu-is-open : ProfileMenu {
+            left: root.is-folded ? root.column + 6px : 8px;
+            foot: root.is-folded ? sidebar.below-profile : sidebar.foot + 8px;
+        }
+        // The toast stays where it is, above this.
+        if Page.has-moved : TouchArea { x: 0; y: 0; width: root.width; height: root.height; }
+        toast := Toast { x: root.left; y: max(6px, (root.header - self.height) / 2); }
+    }
+    if Tip.shown : TipBox { window-width: root.width; window-height: root.height; page-width: root.has-panel ? root.left + root.page - root.panel : root.width; }
+}

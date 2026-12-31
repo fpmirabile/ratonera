@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Ratonera</title>
+  <rect x="6" y="6" width="116" height="116" rx="31" fill="#1f4537"/>
+  <!-- The mouse hole. -->
+  <path d="M43 80V51a35.500 35.500 0 0 1 71 0v29z" fill="#f2c14b"/>
+  <path d="M52 80V52a26.500 26.500 0 0 1 53 0v28z" fill="#0b1812"/>
+  <!-- An old mouse with a ball, on its way in, and its cable. -->
+  <path d="M35 102C27 114 14 107 19 98S23 83 14 85" fill="none" stroke="#e4ece7" stroke-width="5" stroke-linecap="round"/>
+  <g transform="translate(58 78) rotate(38) scale(.9)">
+    <path d="M0-39C16-39 23-28 24-10C25 4 27 12 26 20C25 34 14 40 0 40S-25 34-26 20C-27 12-25 4-24-10C-23-28-16-39 0-39Z" fill="#e4ece7"/>
+    <path d="M-24.500-4C-10-9 10-9 24.500-4M0-39V-7" fill="none" stroke="#6f8a7d" stroke-width="3.200"/>
+    <rect x="-5" y="-30" width="10" height="17" rx="5" fill="#2f8f66"/>
+  </g>
+</svg>

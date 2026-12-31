@@ -1,0 +1,4 @@
+# Makes the window 3 MB smaller; crates/ui/icu/mod.rs says how. Cargo reads this file only when it is
+# started inside the project.
+[env]
+ICU4X_DATA_DIR = { value = "crates/ui/icu", relative = true }

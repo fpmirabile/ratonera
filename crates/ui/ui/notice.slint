@@ -1,0 +1,137 @@
+import { Theme, Shapes } from "theme.slint";
+import { Action, Arch, Command, Icon, Scroll, Sheet, ViewLogs, Words } from "controls.slint";
+import { Page } from "page.slint";
+import { Outline } from "mouse.slint";
+
+// A page with nothing on it yet: the hole, what is going on, and what goes on from here.
+export component Blank inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    // The mouse is there. Or there is none in the hole.
+    in property <bool> has-mouse;
+    scroll := Scroll {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        needs: column.preferred-height + 16px;
+        HorizontalLayout {
+            x: 0;
+            width: root.width;
+            height: scroll.content-height;
+            alignment: center;
+            spacing: 28px;
+            if root.width > 620px : Rectangle {
+                width: 220px;
+                Arch {
+                    y: parent.height - self.height;
+                    height: min(parent.height - 24px, 380px);
+                    background: Theme.hole;
+                    floor: 0px;
+                    if root.has-mouse : Rectangle {
+                        y: 44px;
+                        height: min(270px, parent.height - 60px);
+                        width: self.height * Page.view-width / max(1, Page.view-height);
+                        opacity: 0.55;
+                        Outline { commands: Page.body; fill: Theme.body; }
+                        Outline { commands: Page.all-buttons; fill: Theme.key; }
+                        for detail in Page.details : Outline { commands: detail; }
+                    }
+                }
+            }
+            Rectangle {
+                width: min(400px, root.width - 32px);
+                column := VerticalLayout {
+                    // As the cards of the other pages.
+                    y: max(8px, (parent.height - self.preferred-height) * 0.4);
+                    height: self.preferred-height;
+                    spacing: Theme.gap;
+                    Text {
+                        text: root.title;
+                        font-size: Theme.name;
+                        font-weight: 700;
+                        color: Theme.ink;
+                        wrap: word-wrap;
+                        accessible-live-region: polite;
+                    }
+                    if root.text != "" : Words { text: root.text; color: Theme.dim; }
+                    @children
+                }
+            }
+        }
+    }
+}
+
+export component Notice inherits Blank {
+    title: Page.notice-title;
+    text: Page.notice-text;
+    has-mouse: Page.notice-is-of-mouse;
+    if Page.notice-command != "" : Command { text: Page.notice-command; }
+    if Page.notice-button != "" || Page.notice-has-logs : HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        if Page.notice-button != "" : Action {
+            text: Page.notice-button;
+            strong: true;
+            clicked => { Page.act(); }
+            init => { self.take-focus(); }
+        }
+        if Page.notice-has-logs : ViewLogs { }
+    }
+    if Page.notice-details != "" : Words {
+        text: Page.notice-details;
+        font-size: Theme.small;
+        color: Theme.dim;
+    }
+}
+
+// Above the page: something that the person has to know now.
+export component Bars inherits Scroll {
+    in property <length> most;
+    // One line then, so that the page below keeps its room.
+    in property <bool> low;
+    needs: all.preferred-height;
+    // Whoever waits for the second one still sees the page.
+    height: min(all.preferred-height, root.most);
+    all := VerticalLayout {
+        width: root.width;
+        padding-bottom: root.low ? 6px : Theme.gap;
+        spacing: root.low ? 4px : 8px;
+        for trouble[i] in Page.troubles : Sheet {
+            border-radius: root.low ? 17px : Theme.round;
+            HorizontalLayout {
+                padding-left: root.low ? 14px : Theme.inset;
+                padding-right: root.low ? 6px : Theme.gap;
+                padding-top: root.low ? 2px : 8px;
+                padding-bottom: self.padding-top;
+                spacing: 12px;
+                if trouble.fault : VerticalLayout {
+                    horizontal-stretch: 0;
+                    alignment: center;
+                    Rectangle {
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 13px;
+                        background: Theme.fault;
+                        Icon { commands: Shapes.warning; ink: Theme.ground; width: 16px; height: 16px; }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 1px;
+                    Text { text: trouble.found; font-size: Theme.body-text; font-weight: 700; color: Theme.ink; wrap: word-wrap; accessible-live-region: polite; }
+                    if trouble.advice != "" && !root.low : Text { text: trouble.advice; font-size: Theme.hint; color: Theme.dim; wrap: word-wrap; }
+                    if trouble.command != "" : Command { text: trouble.command; }
+                }
+                if trouble.advice != "" && root.low : Text { horizontal-stretch: 0; text: trouble.advice; font-size: Theme.hint; color: Theme.dim; overflow: elide; vertical-alignment: center; }
+                VerticalLayout {
+                    horizontal-stretch: 0;
+                    alignment: center;
+                    min-height: root.low ? 30px : Theme.control;
+                    if trouble.button != "" : Action { height: root.low ? 30px : Theme.control; text: trouble.button; strong: trouble.strong; accessible-description: trouble.found + " " + trouble.advice; clicked => { Page.fix(i); } }
+                }
+            }
+        }
+    }
+}

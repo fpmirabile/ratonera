@@ -1,0 +1,40 @@
+# .deb, .rpm and the package for pacman from the folder that install.sh fills. Made by packaging/build.sh.
+name: ratonera
+arch: ${ARCH}
+version: ${VERSION}
+maintainer: The Ratonera contributors
+description: |
+  Set up gaming mice of any brand
+  Reassigns mouse buttons, plays macros and switches profiles,
+  without root and without an account.
+homepage: https://github.com/fpmirabile/ratonera
+license: MIT AND LicenseRef-Slint-Royalty-free-2.0 AND OFL-1.1
+section: utils
+contents:
+  - src: ${STAGE}/usr
+    dst: /usr
+    type: tree
+    expand: true
+  - src: ${STAGE}/etc
+    dst: /etc
+    type: tree
+    expand: true
+scripts:
+  postinstall: packaging/reload-rules.sh
+  postremove: packaging/reload-rules.sh
+archlinux:
+  scripts:
+    postupgrade: packaging/reload-rules.sh
+overrides:
+  # The window loads the rest itself when it opens, so no tool finds it in the program.
+  deb:
+    depends: ["libc6 (>= ${GLIBC})", libgcc-s1, libfontconfig1, libxkbcommon0, libwayland-client0]
+    recommends: [libxkbcommon-x11-0, libx11-xcb1, libxcursor1, libxi6, "pkexec | policykit-1"]
+  rpm:
+    depends: ["libc.so.6(GLIBC_${GLIBC})(64bit)", "libgcc_s.so.1()(64bit)", "libfontconfig.so.1()(64bit)", "libxkbcommon.so.0()(64bit)", "libwayland-client.so.0()(64bit)"]
+    recommends: ["libxkbcommon-x11.so.0()(64bit)", "libX11-xcb.so.1()(64bit)", "libXcursor.so.1()(64bit)", "libXi.so.6()(64bit)", polkit]
+  # As in arch/PKGBUILD. pacman installs nothing that is only recommended, and without the ones for
+  # X11 the window does not open on a plain Xfce.
+  archlinux:
+    depends: ["glibc>=${GLIBC}", libgcc, fontconfig, hicolor-icon-theme, libxkbcommon, libxkbcommon-x11, libxcursor, libxi, wayland]
+    recommends: ["polkit: give access to the mouse from the window"]

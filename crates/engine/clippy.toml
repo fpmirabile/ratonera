@@ -1,0 +1,20 @@
+# The engine gets the time and returns what to do (agents/architecture.md), so all of it runs in a
+# test at once.
+allow-unwrap-in-tests = true
+
+disallowed-methods = [
+  { path = "std::time::Instant::now", reason = "the time comes in as `now`" },
+  { path = "std::time::SystemTime::now", reason = "the time comes in as `now`" },
+  { path = "std::thread::spawn", reason = "whoever uses the engine has the threads" },
+  { path = "std::thread::Builder::spawn", reason = "whoever uses the engine has the threads" },
+  { path = "std::thread::scope", reason = "whoever uses the engine has the threads" },
+  { path = "std::thread::sleep", reason = "say in `next_deadline` when to come back" },
+  { path = "std::fs::read", reason = "settings come in as `Config`" },
+  { path = "std::fs::read_to_string", reason = "settings come in as `Config`" },
+  { path = "std::fs::read_dir", reason = "settings come in as `Config`" },
+  { path = "std::fs::write", reason = "what to do goes out as `Effect`" },
+  { path = "std::fs::File::open", reason = "settings come in as `Config`" },
+  { path = "std::fs::File::create", reason = "what to do goes out as `Effect`" },
+  { path = "std::fs::OpenOptions::open", reason = "what to do goes out as `Effect`" },
+  { path = "std::process::Command::new", reason = "that is `Effect::Launch`" },
+]

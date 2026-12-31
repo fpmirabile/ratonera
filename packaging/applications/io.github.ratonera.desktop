@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Ratonera
+GenericName=Mouse Settings
+Comment=Buttons, DPI, macros and lighting of your mouse
+Exec=/usr/bin/ratonera-ui
+Icon=io.github.ratonera
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=mouse;gaming;buttons;DPI;macro;pointer;touchpad;RGB;
+StartupNotify=true
+StartupWMClass=io.github.ratonera

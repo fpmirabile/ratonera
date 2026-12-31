@@ -1,0 +1,26 @@
+mod bring_in;
+mod common;
+mod contract;
+mod core;
+mod fake_portal;
+mod hand_back;
+mod hold_key;
+mod kwin;
+mod last_steps;
+mod late;
+mod lights;
+mod linux;
+mod loops;
+mod own_files;
+mod process;
+mod recovery;
+mod same_result;
+mod screen;
+mod service;
+mod shell;
+mod start;
+mod touchpads;
+mod tray;
+mod woken;
+
+const _: () = assert!(!ratonera_model::REAL_MICE);

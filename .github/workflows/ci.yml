@@ -1,0 +1,98 @@
+name: CI
+
+# One short job. What rarely changes is checked in packages.yml, only when it changes.
+on:
+  push:
+    branches: [main]
+    # Everything that the tests read.
+    paths: &code [".cargo/**", "crates/**", "devices/**", "Cargo.toml", "Cargo.lock", "clippy.toml", "docs/adding-a-mouse.md", "packaging/**", ".github/workflows/ci.yml"]
+  pull_request:
+    paths: *code
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The title says what kind of change it is
+        if: github.event_name == 'pull_request'
+        run: |
+          printf '%s\n' "$TITLE" | grep -qE '^(fix|feat|perf|revert|docs|test|refactor|ci|build|chore)(\([a-z0-9-]+\))?!?: .+' ||
+            echo "::warning::Before merging, start the title with fix:, feat:, docs:... See CONTRIBUTING.md, Change the code."
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+      # As in release.yml: what passes here also builds there.
+      - run: rustup toolchain install 1.95 --profile minimal -c clippy -c rustfmt && rustup default 1.95
+      # The same files with the same Rust already passed here: nothing to do again.
+      # Only main can write what other branches read, so a pull request cannot fake it.
+      - id: rust
+        run: echo "version=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - id: seen
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .passed
+          key: ci-${{ steps.rust.outputs.version }}-${{ hashFiles('.cargo/**', 'crates/**', 'devices/**', 'Cargo.toml', 'Cargo.lock', 'clippy.toml', 'docs/adding-a-mouse.md', 'packaging/**', '.github/workflows/ci.yml') }}
+          lookup-only: true
+      - if: steps.seen.outputs.cache-hit != 'true'
+        run: cargo fmt --check
+      - if: steps.seen.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # First what someone who only adds a mouse needs to see.
+      - if: steps.seen.outputs.cache-hit != 'true'
+        run: cargo test --locked -p ratonera-model
+      - if: steps.seen.outputs.cache-hit != 'true'
+        run: cargo clippy --workspace --exclude ratonera-ui --all-targets --locked -- -D warnings
+      # What people install. Tests refuse to compile with it.
+      - if: steps.seen.outputs.cache-hit != 'true'
+        run: cargo clippy --locked -p ratonera-cli -p ratonera-daemon --features real-mice -- -D warnings
+      - if: steps.seen.outputs.cache-hit != 'true'
+        run: cargo test --workspace --exclude ratonera-ui --locked
+      # The window builds a large library, so only when some code has changed. Its tests run the real
+      # service, which is made of all the rest.
+      - if: steps.seen.outputs.cache-hit != 'true'
+        id: window
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .passed-window
+          key: window-${{ steps.rust.outputs.version }}-${{ hashFiles('.cargo/**', 'crates/**', 'devices/**', 'Cargo.toml', 'Cargo.lock', 'clippy.toml', 'packaging/**', '.github/workflows/ci.yml') }}
+          lookup-only: true
+      - if: steps.seen.outputs.cache-hit != 'true' && steps.window.outputs.cache-hit != 'true'
+        run: cargo clippy -p ratonera-ui --all-targets --locked -- -D warnings
+      - if: steps.seen.outputs.cache-hit != 'true' && steps.window.outputs.cache-hit != 'true'
+        run: cargo test -p ratonera-ui --locked
+      # On a system without any font, where Slint ends the program if it finds none.
+      - if: steps.seen.outputs.cache-hit != 'true' && steps.window.outputs.cache-hit != 'true'
+        run: |
+          echo '<fontconfig/>' > "$RUNNER_TEMP/no-fonts.conf"
+          FONTCONFIG_FILE="$RUNNER_TEMP/no-fonts.conf" cargo test -p ratonera-ui --locked --test it -- pages:: typing:: describe:: clicks
+      - if: steps.seen.outputs.cache-hit != 'true' && steps.window.outputs.cache-hit != 'true'
+        run: touch .passed-window
+      - if: steps.seen.outputs.cache-hit != 'true' && steps.window.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .passed-window
+          key: ${{ steps.window.outputs.cache-primary-key }}
+      - if: steps.seen.outputs.cache-hit != 'true'
+        run: touch .passed
+      - if: steps.seen.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .passed
+          key: ${{ steps.seen.outputs.cache-primary-key }}

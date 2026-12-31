@@ -1,0 +1,439 @@
+// Everything that Rust fills in and hears back. `src/app.rs` is the other side.
+
+// What is in the middle: a notice where there is nothing to show yet.
+export enum Middle { notice, buttons, lights, macros, touchpad, profiles, settings }
+export enum PanelKind { closed, choose, open-program, press-key, record, add-key, timing, pointer, lights, add-program, describe, share, logs }
+// What is asked once before it is done, in the place of its button.
+export enum Question { nothing, reset-profile, remove-profile, delete-macro, reset-mouse, reset-touchpad, remove-layout, reset-all-mice }
+// The button of the mouse that has to be pressed next, while a mouse is added.
+export enum Finds { nothing, left, others }
+export enum SlideKind { brightness, pace, hue, strength, scroll-speed, duration }
+export enum NumberKind { times, wait, held, pause, precision }
+
+// What is held for the second actions, in words; empty for what is not set.
+export struct Hold { key: string, button: string, problem: string, ask: string, takes-keys: bool }
+// One line of any list.
+export struct Choice { name: string, hint: string, now: bool, removable: bool }
+// One of the panel of a button.
+export struct Offered { name: string, hint: string, tip: string, now: bool, heading: bool }
+// `command` is for a terminal, or empty. `button` is empty when only the person can do something.
+// Not everything that has to be known is a `fault`. `strong` is the one button that solves it.
+export struct Found { found: string, advice: string, command: string, button: string, fault: bool, strong: bool }
+// `part` goes from 0 to 1. No `text`: nobody knows.
+export struct Charge { text: string, short: string, part: float, low: bool, charging: bool }
+export struct Card { touchpad: bool, name: string, about: string, battery: Charge, body: string, buttons: string, view-width: float, view-height: float, now: bool }
+// `tile` is one of `Theme.tiles`. `follows`: it has the settings of the first one. That one is for all other apps, and stays.
+export struct Profile { name: string, letter: string, tile: int, now: bool, first: bool, follows: bool, apps: [string] }
+// Of the service. `button` is empty when only the person can do something.
+export struct Status { word: string, why: string, button: string, fault: bool }
+
+export struct ButtonRow {
+    name: string,
+    does: string,
+    // The same, cut in the middle where the label is too narrow for it.
+    short: string,
+    // Which one it is, or why it stays as it is; empty if `does` says it.
+    about: string,
+    changed: bool,
+    // It always does what it does now.
+    fixed: bool,
+    // Without a second action of its own.
+    same: bool,
+    // Down right now.
+    held: bool,
+    // The left click has none.
+    has-label: bool,
+    on-left: bool,
+    // In the second column: this much farther from the mouse.
+    far: length,
+    y: length,
+    leader: string,
+    anchor-x: length,
+    anchor-y: length,
+    // Empty when the mouse has no drawing.
+    shape: string,
+}
+export struct Stage { x: length, y: length, width: length, height: length, column: length, left: length, right: length }
+// Of the body of the mouse, in parts of the drawing.
+export struct Place { x: float, y: float, width: float, height: float }
+
+// On the ruler. `x` is the middle of its label.
+export struct Tick { place: float, x: length, label: string, now: bool }
+
+// `x` and `y` as in the device file, below 0 when nobody has written down where it is.
+export struct Lamp { name: string, lit: bool, color: color, x: float, y: float, shape: string }
+export struct Swatch { name: string, color: color, now: bool }
+// `place` goes from 0 to 1; below 0 there is nothing to set.
+export struct Slider { place: float, words: string }
+// A key of a macro. `wait` is what comes before it, in a few letters.
+export struct Step { name: string, hint: string, wait: string, now: bool }
+
+// For the settings file of this desktop.
+export struct StartLine { desktop: string, line: string }
+
+export global Page {
+    // There is something new from the service.
+    callback news();
+
+    in property <Middle> middle;
+    // For a moment, about what cannot be seen.
+    in property <string> said;
+    // For a screen reader, about what can.
+    in property <string> announced;
+    in property <Question> question;
+    // Which one it is about, where there are several.
+    in property <int> asked;
+    callback ask(Question, int);
+    callback do-not-ask();
+    // Other things are now where the last click was, so for a moment none counts.
+    in property <bool> has-moved;
+    // The window itself has moved something.
+    callback moved();
+    callback undo();
+    callback redo();
+    // One step back, as with Esc.
+    callback back();
+    // The window and all of Ratonera end.
+    callback quit();
+
+    in property <string> notice-title;
+    in property <string> notice-text;
+    // The mouse on the page, which has nothing else to show.
+    in property <bool> notice-is-of-mouse;
+    // In smaller letters.
+    in property <string> notice-details;
+    in property <string> notice-command;
+    in property <string> notice-button;
+    in property <bool> notice-has-logs;
+    callback act();
+    // Above any page.
+    in property <[Found]> troubles;
+    callback fix(int);
+
+    // Beside the page
+    // Without the service nobody knows which devices and profiles there are.
+    in property <bool> has-service;
+    in property <[Card]> cards;
+    callback open-card(int);
+    callback look-again();
+    in property <bool> is-looking;
+    // By hand, and kept for the next time. A small window has no room for the wide one, which then
+    // lies over the page for a moment.
+    in-out property <bool> sidebar-is-folded;
+    callback keep-sidebar(bool);
+    in-out property <bool> sidebar-is-over;
+    in property <[Profile]> profiles;
+    // Its place in `profiles`.
+    in property <int> active-profile;
+    // Their menu, or their page when there is only one.
+    callback open-profiles();
+    in property <bool> profile-menu-is-open;
+    callback close-menu();
+    callback activate-profile(int);
+    // On their page
+    callback show-profiles();
+    // Away with what it has of its own.
+    callback reset-profile(int);
+    callback remove-profile(int);
+    callback typing-profile-name(int, string);
+    callback add-app(int);
+    callback remove-app(int, int);
+    callback new-profile();
+    in property <bool> auto-switch;
+    callback switch-automatic();
+    // Why this desktop cannot do it; empty where it can.
+    in property <string> only-by-hand;
+    callback show-settings();
+
+    // Above the page
+    in property <string> title;
+    in property <string> status;
+    in property <Charge> battery;
+    in property <[string]> tabs;
+    in property <int> tab;
+    callback turn-to(int);
+
+    // The speed
+    in property <bool> has-speed;
+    // In DPI, or that of the desktop.
+    in property <bool> is-dpi;
+    in property <string> speed;
+    in property <float> speed-place;
+    in property <[Tick]> steps;
+    in property <[Tick]> scale;
+    callback arrange-ruler(length);
+    // What a hand at this place would choose.
+    pure callback speed-at(float) -> string;
+    // What a hand would take there, on the line or below it: a step, -1 for the handle, or -2.
+    pure callback under-hand(length, bool) -> int;
+    // The hand takes that. What it has then can go away meanwhile, or become another step.
+    callback hold(int);
+    in property <int> held-on-ruler: -2;
+    // It is there now. Nothing changes before it lets go.
+    callback drag(float);
+    // Where, and whether it has moved. If not, it was a click.
+    callback let-go(float, bool);
+    callback change-speed(bool);
+    callback typing-speed(string);
+    callback use-step(int);
+    callback nudge-step(int, bool);
+    callback remove-step(int);
+    in property <bool> has-pointer-options;
+    callback show-pointer-options();
+    in property <[Choice]> dpi-steps;
+    in property <bool> can-add-step;
+    callback add-step();
+    in property <bool> sets-dpi;
+    callback own-dpi();
+    in property <[Choice]> rates;
+    in property <bool> sets-rate;
+    callback choose-rate(int);
+    callback own-rate();
+
+    // The buttons
+    in property <[ButtonRow]> buttons;
+    in property <int> selected: -1;
+    in property <Stage> stage;
+    in property <string> body;
+    in property <string> all-buttons;
+    in property <[string]> details;
+    in property <float> view-width;
+    in property <float> view-height;
+    in property <Place> body-place;
+    // Of the drawing with its labels. A lower window scrolls.
+    in property <length> least-height;
+    // With the room under the labels.
+    callback arrange(length, length, length);
+    callback open(int);
+    callback normal(int);
+    // In the coordinates of the drawing; -1 for none.
+    pure callback button-at(float, float) -> int;
+    in property <bool> has-sets;
+    in property <bool> second;
+    in property <[Choice]> sets;
+    callback choose-set(int);
+    // The next click on a button gives it something.
+    in property <bool> placing;
+    // And that is to be held for the second actions.
+    in property <bool> choosing-hold;
+    callback stop-placing();
+    // When the second actions on the page are used; empty for the others.
+    in property <string> when-second;
+    callback change-hold();
+    in property <Hold> second-hold;
+    // Of other profiles. They may not arrive here when they are pressed.
+    in property <[string]> other-keys;
+    callback hold-other(int);
+    callback forget-hold-key();
+    callback forget-hold-button();
+    callback ask-for-key();
+
+    // Below 0 when there is no such number now.
+    in property <int> precision: -1;
+    in property <int> times: -1;
+    in property <int> wait: -1;
+    in property <int> held: -1;
+    in property <int> pause: -1;
+    callback nudge(NumberKind, bool);
+
+    // After each letter in a field, with all of its text. It counts with `typed`, or as soon as
+    // something else is done.
+    callback typing-number(NumberKind, string);
+    callback typing-color(string);
+    callback typing-macro-name(string);
+    callback typed();
+    callback forget-typed();
+    in property <bool> is-typing;
+
+    // The lights
+    in property <[Choice]> effects;
+    callback choose-effect(int);
+    // Of a wave.
+    in property <bool> can-reverse;
+    callback reverse();
+    in property <[Lamp]> lamps;
+    // Nobody knows the colours: the mouse chooses them.
+    in property <bool> own-lights;
+    // All lights have the colour `glow`.
+    in property <bool> glows;
+    in property <color> glow;
+    // The one that the next colour is for; -1 for all.
+    in property <int> lamp: -1;
+    in property <bool> can-choose-lamps;
+    callback choose-lamp(int);
+    // As `button-at`.
+    pure callback lamp-at(float, float) -> int;
+    in property <[Swatch]> swatches;
+    callback choose-color(int);
+    in property <Slider> brightness: { place: -1 };
+    in property <Slider> pace: { place: -1 };
+    in property <Slider> hue: { place: -1 };
+    in property <Slider> strength: { place: -1 };
+    // While a hand drags, and when it lets go.
+    callback slide(SlideKind, float);
+    callback slide-to(SlideKind, float);
+    callback stop-sliding();
+    callback nudge-slider(SlideKind, bool);
+    in property <string> color-code;
+    // As in a sentence; empty for none.
+    in property <string> color-name;
+    callback show-light-options();
+    in property <[Choice]> dark-after;
+    callback choose-dark-after(int);
+
+    // The macros
+    in property <[Choice]> macros;
+    in property <bool> macro-plays;
+    // It has no page of its own yet.
+    in property <bool> records-new-macro;
+    callback open-macro(int);
+    callback record-macro();
+    callback stop-macros();
+    // Of the one on the page.
+    in property <string> macro-name;
+    in property <string> plays-it;
+    // The same in a word or two, after `button-title`, which says of which profile.
+    in property <string> played-by;
+    in property <string> button-title;
+    // Who else loses it when it is deleted, elsewhere than on this page.
+    in property <string> also-played-by;
+    in property <bool> has-timing;
+    callback show-timing();
+    in property <Slider> duration: { place: -1 };
+    in property <[Choice]> modes;
+    // What the chosen one does.
+    in property <string> mode-about;
+    in property <[Step]> keys;
+    // Empty while no key is chosen.
+    in property <string> key-name;
+    callback choose-mode(int);
+    callback choose-key(int);
+    callback remove-key();
+    callback add-key();
+    callback record-again();
+    callback even-out();
+    callback delete-macro();
+    callback put-on-button();
+
+    // The touchpad
+    in property <[Choice]> switches;
+    callback switch(int);
+    in property <bool> has-mac-style;
+    in property <bool> mac-style;
+    callback switch-mac-style();
+    in property <Slider> scroll-speed: { place: -1 };
+    callback typing-scroll-speed(string);
+    in property <string> about-off-with-mouse;
+    // Who keeps the settings.
+    in property <string> touchpad-desktop;
+    callback open-touchpad-settings();
+    in property <bool> can-reset-touchpad;
+    callback reset-touchpad();
+
+    // The panel
+    in property <PanelKind> panel;
+    in property <string> panel-title;
+    callback close();
+    // In a list of the panel. `search` is in both ways because its field writes it.
+    in-out property <string> search;
+    callback find(string);
+    // For a button, or a key for a macro.
+    in property <[Offered]> choices;
+    callback choose(int);
+    callback press-key();
+    callback record();
+    callback stop();
+    callback cancel();
+    in property <string> heard;
+    // The keys of a recording, the last ones.
+    in property <[string]> heard-keys;
+    in property <int> heard-count;
+    // The buttons of the mouse are recorded too.
+    in property <bool> hears-buttons;
+    // Of the button: "Precision mode" has a number of its own there.
+    in property <bool> does-precision;
+    // For a new profile or for another app of one.
+    in property <[Choice]> programs;
+    in property <string> no-programs;
+    callback add-program(int);
+    // "Set up buttons"
+    in property <bool> can-add-mouse;
+    // Again, for the one that did it.
+    in property <bool> can-edit-mouse;
+    callback add-mouse();
+    in property <bool> has-layout;
+    // Ours is there then.
+    in property <bool> layout-replaces-ours;
+    callback remove-layout();
+    callback share-mouse();
+    // The drawing shows the buttons that were found, to be named and moved.
+    in property <bool> describing;
+    in property <Finds> finds;
+    callback find-more();
+    // A key meanwhile that is for no field.
+    callback heard-key();
+    in property <string> mouse-name;
+    callback typing-mouse-name(string);
+    // Of the one that is `selected`.
+    in property <string> button-name;
+    callback typing-button-name(string);
+    in property <[Choice]> names;
+    callback choose-name(int);
+    // In parts of the drawing.
+    callback take-marker(float, float);
+    callback move-marker(float, float);
+    callback leave-marker();
+    // Steps to the right and down.
+    callback nudge-marker(int, int, int);
+    callback done-describing();
+    // "Share this mouse"
+    in property <string> share-how;
+    in property <string> share-text;
+    in property <string> share-folder;
+    callback typing-folder(string);
+    // The file, or why there is none.
+    in property <string> share-saved;
+    in property <bool> share-failed;
+    callback save-shared();
+    // "Logs"
+    in property <bool> logs-are-read;
+    in property <string> logs;
+    // Why there are none.
+    in property <string> no-logs;
+    // The settings of Ratonera
+    in property <Status> service;
+    callback act-on-service();
+    callback show-logs();
+    in property <bool> has-start;
+    in property <bool> starts;
+    callback switch-start();
+    // Instead of the switch, where only the person can do it.
+    in property <string> start-why;
+    in property <[StartLine]> start-lines;
+    in property <bool> on-screen;
+    callback switch-on-screen();
+    // All settings in one file
+    callback save-to-file();
+    callback bring-from-file();
+    // This desktop has no window to choose a file.
+    in property <bool> types-path;
+    // Or it is to be read.
+    in property <bool> path-saves;
+    in property <string> file-path;
+    callback typing-path(string);
+    callback use-path();
+    // What is in the file that was chosen, before anything of it is used.
+    in property <string> file-inside;
+    in property <string> file-warning;
+    callback use-file();
+    callback leave-file();
+    in property <string> file-said;
+    in property <bool> file-failed;
+    in property <bool> can-put-all-back;
+    callback put-all-back();
+    // On its own page
+    in property <bool> can-reset-mouse;
+    // In a sentence.
+    in property <string> short-name;
+    callback reset-mouse();
+}

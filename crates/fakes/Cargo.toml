@@ -1,0 +1,25 @@
+[package]
+name = "ratonera-fakes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Made-up desktops and a mouse behind a socket, only for tests"
+
+[dependencies]
+ratonera-model.workspace = true
+ratonera-ipc.workspace = true
+ratonera-input.workspace = true
+ratonera-proto.workspace = true
+ratonera-sim.workspace = true
+# The programs of a desktop, on a bus of their own.
+zbus.workspace = true
+tokio.workspace = true
+serde.workspace = true
+# The socket in place of a mouse.
+rustix = { workspace = true, features = ["net"] }
+
+[lints]
+workspace = true

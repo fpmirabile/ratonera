@@ -1,0 +1,6 @@
+# An empty issue is for questions.
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem, or personal data that should not be public
+    url: https://github.com/fpmirabile/ratonera/security/advisories/new
+    about: Please report it privately.

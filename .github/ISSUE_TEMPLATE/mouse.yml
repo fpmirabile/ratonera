@@ -1,0 +1,38 @@
+name: My mouse is missing
+description: Hand in the file of your mouse, or ask for it
+title: "Mouse: "
+labels: [mouse]
+body:
+  - type: markdown
+    attributes:
+      value: Your mouse works without this. It gives its buttons their names, for everybody who has the same one.
+  - type: input
+    id: model
+    attributes:
+      label: Brand and model
+      placeholder: Logitech G502 X PLUS
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: The text of its file, or its ids
+      description: |
+        The text that "Share this mouse" shows ([how to get there](https://github.com/fpmirabile/ratonera/blob/main/CONTRIBUTING.md#add-your-mouse)). Without Ratonera, only the three lines of your mouse from this command, not those of other devices:
+        ```
+        grep -E '^(I|N|S):|^$' /proc/bus/input/devices
+        ```
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What did you try on it, and what did not work?
+      description: One or two sentences. "Nothing yet" is a good answer too.
+      placeholder: I reassigned all six buttons and each one did it. After "Quit Ratonera" they were as before. Only by cable.
+  - type: dropdown
+    id: help
+    attributes:
+      label: Would you try a new version on this mouse?
+      options: ["Yes", "No"]

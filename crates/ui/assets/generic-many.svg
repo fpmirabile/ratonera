@@ -1,0 +1,25 @@
+<!-- Any mouse with many buttons for the thumb, seen from above. The two columns of its pad are shifted, so
+     that a line can go between two keys to the one behind them; the pad itself ends under the last one and is drawn by
+     drawing.rs. See generic.svg. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 900" fill="none" stroke="#000" stroke-width="3">
+  <path id="body" d="M 318 48 C 420 48 476 84 492 168 C 506 240 500 318 506 404 C 512 492 530 552 528 636 C 524 772 436 858 306 858 C 186 858 92 800 66 690 C 54 636 58 560 56 480 C 54 410 52 350 70 300 C 88 250 118 214 134 166 C 160 84 216 48 318 48 Z"/>
+  <path id="button-linux:272" d="M 304 62 L 304 98 C 290 103 282 114 282 130 L 282 226 C 282 242 290 253 304 258 L 304 384 C 264 386 228 392 192 404 L 184 300 C 182 288 176 282 164 280 L 122 276 C 134 240 144 206 152 172 C 172 98 222 64 304 62 Z"/>
+  <path id="button-linux:273" d="M 324 62 L 324 98 C 338 103 346 114 346 130 L 346 226 C 346 242 338 253 324 258 L 324 384 C 384 384 440 388 490 402 C 486 320 492 244 478 174 C 460 98 408 64 324 62 Z"/>
+  <path id="button-linux:274" d="M 292 130 C 292 116 301 107 314 107 C 327 107 336 116 336 130 L 336 226 C 336 240 327 249 314 249 C 301 249 292 240 292 226 Z"/>
+  <path id="button-linux:275" d="M 82 316 H 104 Q 112 316 112 324 V 334 Q 112 342 104 342 H 82 Q 74 342 74 334 V 324 Q 74 316 82 316 Z"/>
+  <path id="button-linux:276" d="M 136 343 H 158 Q 166 343 166 351 V 361 Q 166 369 158 369 H 136 Q 128 369 128 361 V 351 Q 128 343 136 343 Z"/>
+  <path id="button-linux:277" d="M 82 370 H 104 Q 112 370 112 378 V 388 Q 112 396 104 396 H 82 Q 74 396 74 388 V 378 Q 74 370 82 370 Z"/>
+  <path id="button-linux:278" d="M 136 397 H 158 Q 166 397 166 405 V 415 Q 166 423 158 423 H 136 Q 128 423 128 415 V 405 Q 128 397 136 397 Z"/>
+  <path id="button-linux:279" d="M 82 424 H 104 Q 112 424 112 432 V 442 Q 112 450 104 450 H 82 Q 74 450 74 442 V 432 Q 74 424 82 424 Z"/>
+  <path id="button-linux:280" d="M 136 451 H 158 Q 166 451 166 459 V 469 Q 166 477 158 477 H 136 Q 128 477 128 469 V 459 Q 128 451 136 451 Z"/>
+  <path id="button-linux:281" d="M 82 478 H 104 Q 112 478 112 486 V 496 Q 112 504 104 504 H 82 Q 74 504 74 496 V 486 Q 74 478 82 478 Z"/>
+  <path id="button-linux:282" d="M 136 505 H 158 Q 166 505 166 513 V 523 Q 166 531 158 531 H 136 Q 128 531 128 523 V 513 Q 128 505 136 505 Z"/>
+  <path id="button-linux:283" d="M 82 532 H 104 Q 112 532 112 540 V 550 Q 112 558 104 558 H 82 Q 74 558 74 550 V 540 Q 74 532 82 532 Z"/>
+  <path id="button-linux:284" d="M 136 559 H 158 Q 166 559 166 567 V 577 Q 166 585 158 585 H 136 Q 128 585 128 577 V 567 Q 128 559 136 559 Z"/>
+  <path id="button-linux:285" d="M 82 586 H 104 Q 112 586 112 594 V 604 Q 112 612 104 612 H 82 Q 74 612 74 604 V 594 Q 74 586 82 586 Z"/>
+  <path id="button-linux:286" d="M 136 613 H 158 Q 166 613 166 621 V 631 Q 166 639 158 639 H 136 Q 128 639 128 631 V 621 Q 128 613 136 613 Z"/>
+  <path id="button-linux:287" d="M 82 640 H 104 Q 112 640 112 648 V 658 Q 112 666 104 666 H 82 Q 74 666 74 658 V 648 Q 74 640 82 640 Z"/>
+  <path id="detail-tread" d="M 294 126 H 334 M 294 142 H 334 M 294 158 H 334 M 294 174 H 334 M 294 190 H 334 M 294 206 H 334 M 294 222 H 334"/>
+  <path id="detail-palm" d="M 194 424 C 230 410 270 404 314 404 C 380 404 438 408 492 424"/>
+  <path id="detail-grip" d="M 496 440 C 472 500 472 570 488 640 C 496 686 490 726 468 766"/>
+</svg>

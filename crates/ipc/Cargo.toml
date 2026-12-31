@@ -1,0 +1,28 @@
+[package]
+name = "ratonera-ipc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "What the service and the window say to each other"
+
+# Serves simulated mice, to try the window with. Never packaged.
+[[bin]]
+name = "ratonera-simulated-service"
+path = "src/bin/simulated_service.rs"
+test = false
+
+[dependencies]
+ratonera-model.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# D-Bus.
+zbus.workspace = true
+tokio.workspace = true
+futures-core = { version = "0.3", default-features = false }
+
+[lints]
+workspace = true

@@ -1,0 +1,20 @@
+[package]
+name = "ratonera-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Simulated mice for tests and ratonerad --sim"
+
+[dependencies]
+ratonera-model.workspace = true
+ratonera-input.workspace = true
+ratonera-proto.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

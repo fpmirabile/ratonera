@@ -1,0 +1,382 @@
+import { Theme, Focus, TipSide } from "theme.slint";
+import { Action, Arch, Asking, Chip, Heading, Press, Scroll, Segments, Sheet, Told, Words } from "controls.slint";
+import { Page, ButtonRow, Question } from "page.slint";
+
+// What the button does, in the words of a label.
+component Does inherits Text {
+    in property <ButtonRow> button;
+    font-size: Theme.body-text;
+    font-weight: root.button.changed ? 700 : 400;
+    text: root.button.short;
+    overflow: elide;
+    accessible-role: AccessibleRole.none;
+}
+
+// A label beside the mouse, to click on.
+component Label inherits Press {
+    in property <ButtonRow> button;
+    in property <int> index;
+    in property <bool> selected;
+    in property <bool> pointed;
+    returns: "" + index;
+    // What it is comes first for those who cannot see where the line leads.
+    label: button.about == "" ? button.does : button.about + ", " + button.does;
+    // The place on the mouse shows it, if one follows the line.
+    tip: Page.describing ? "Use the arrow keys to move it" : button.about;
+    tip-side: button.on-left ? TipSide.left : TipSide.right;
+    ring-gap: -2px;
+    border-radius: 11px;
+    border-width: Page.placing ? 2px : 0px;
+    border-color: Theme.accent;
+    background: button.held ? Theme.ink : selected ? Theme.accent
+        : button.changed ? (self.hover || pointed ? Theme.changed.mix(white, 0.8) : Theme.changed)
+        : self.down || self.hover || pointed ? Theme.higher : Theme.up;
+    preferred-width: words.preferred-width + 24px;
+    words := Does {
+        width: root.width - 16px;
+        horizontal-alignment: center;
+        button: root.button;
+        color: root.button.held ? Theme.ground : root.selected ? Theme.on-accent : root.button.changed ? Theme.on-changed : root.button.same ? Theme.dim : Theme.ink;
+    }
+}
+
+// One that stays as it is. Nothing about it looks as if it could be clicked.
+component Fixed inherits Told {
+    in property <ButtonRow> button;
+    tip: button.about;
+    tip-side: button.on-left ? TipSide.left : TipSide.right;
+    accessible-role: AccessibleRole.text;
+    accessible-label: button.does + ", cannot be changed";
+    accessible-description: button.about;
+    preferred-width: words.preferred-width + 12px;
+    words := Does {
+        width: root.width - 8px;
+        horizontal-alignment: root.button.on-left ? right : left;
+        button: root.button;
+        color: Theme.dim;
+    }
+}
+
+export component Outline inherits Path {
+    viewbox-width: Page.view-width;
+    viewbox-height: Page.view-height;
+    stroke: Theme.line;
+    stroke-width: 1px;
+    stroke-line-join: round;
+    stroke-line-cap: round;
+}
+
+// Where the mouse stands. It goes down to the end of what it is in.
+export component Hole inherits Arch {
+    // Of the whole drawing.
+    in property <length> mouse-x;
+    in property <length> mouse-y;
+    in property <length> mouse-width;
+    in property <length> mouse-height;
+    property <length> body: Page.body-place.width * root.mouse-width;
+    in property <float> room: 1.22;
+    width: root.body * root.room;
+    x: root.mouse-x + (Page.body-place.x + Page.body-place.width / 2) * root.mouse-width - self.width / 2;
+    y: max(0px, root.mouse-y + Page.body-place.y * root.mouse-height - 18px);
+    floor: 0px;
+    background: Theme.hole;
+}
+
+// What the person has said about the mouse, to give away or to take back.
+export component Layout inherits HorizontalLayout {
+    alignment: start;
+    if Page.question != Question.remove-layout : Action {
+        text: "Share this mouse";
+        tip: "Its file, so that others need not do the same";
+        returns: "share-mouse";
+        clicked => { Page.share-mouse(); }
+    }
+    Asking {
+        question: Question.remove-layout;
+        quiet: true;
+        text: Page.layout-replaces-ours ? "Reset layout" : "Remove layout";
+        tip: Page.layout-replaces-ours ? "Back to the names and places that Ratonera has" : "The names and places that you gave its buttons";
+        sure: Page.layout-replaces-ours ? "Reset to built-in layout" : "Remove this layout";
+        returns: "remove-layout";
+        confirmed => { Page.remove-layout(); Focus.back = "add-mouse"; }
+    }
+}
+
+export component MouseDrawing inherits Rectangle {
+    // Beside a panel there are no labels, and what is under them goes above the mouse.
+    in property <bool> alone;
+    in property <bool> low;
+    // Also where nothing else is in it: what was done is said there.
+    property <bool> has-foot: !root.alone && !Page.describing;
+    // The labels make room for what is held for the second actions.
+    property <length> foot: !root.has-foot ? 0px : Page.choosing-hold ? hold.preferred-height + root.under + 8px
+        : Page.when-second != "" ? held.preferred-height + root.under + 8px : root.low ? 42px : 54px;
+    property <length> under: root.low ? 2px : 14px;
+    // With one there are no others to speak of.
+    property <string> reach: Page.profiles.length > 1 ? "In all profiles" : "";
+    // Where the drawing scrolls, what is under it stays in sight.
+    property <bool> scrolls: root.height - root.foot < Page.least-height;
+    // The button under the pointer, on the drawing or on its label.
+    property <int> pointed: touch.has-hover
+        ? Page.button-at(touch.mouse-x / touch.width * Page.view-width, touch.mouse-y / touch.height * Page.view-height)
+        : -1;
+
+    scroll := Scroll {
+        // A little more than the frame, for the labels and the mark of the scrolling.
+        x: -8px;
+        y: 0;
+        width: root.width + 16px;
+        height: root.scrolls ? root.height - root.foot : root.height;
+        needs: Page.least-height;
+
+        area := Rectangle {
+            x: 0;
+            width: scroll.width;
+            height: scroll.content-height;
+            property <length> foot: root.scrolls ? 0px : root.foot;
+            changed width => { Page.arrange(self.width, self.height, self.foot); }
+            changed height => { Page.arrange(self.width, self.height, self.foot); }
+            changed foot => { Page.arrange(self.width, self.height, self.foot); }
+            init => { Page.arrange(self.width, self.height, self.foot); }
+
+            // The hole it comes from. Its floor is the bar below.
+            hole := Hole { room: root.alone ? 1.1 : 1.22; height: parent.height - self.y; mouse-x: drawing.x; mouse-y: drawing.y; mouse-width: drawing.width; mouse-height: drawing.height; }
+
+            drawing := Rectangle {
+                x: Page.stage.x;
+                y: Page.stage.y;
+                width: Page.stage.width;
+                height: Page.stage.height;
+                Outline { commands: Page.body; fill: Theme.body; stroke-width: 1.5px; }
+                for button[i] in Page.buttons : Outline {
+                    commands: button.shape;
+                    fill: button.held ? Theme.ink : i == Page.selected ? Theme.accent : i == root.pointed ? Theme.line : button.fixed ? Theme.body : Theme.key;
+                    // Those that can be chosen now.
+                    stroke: Page.placing && !button.fixed ? Theme.accent : Theme.line;
+                    stroke-width: Page.placing && !button.fixed ? 2.5px : 1px;
+                }
+                // After the buttons, because some are on them, such as the ridges of the wheel.
+                for detail in Page.details : Outline { commands: detail; }
+                for lamp in Page.lamps : Outline { commands: lamp.shape; }
+                touch := TouchArea {
+                    mouse-cursor: root.pointed < 0 ? default : Page.describing ? move : pointer;
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down) { Focus.visible = false; }
+                        if (Page.describing && event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                            Page.take-marker(self.mouse-x / self.width, self.mouse-y / self.height);
+                        }
+                        if (Page.describing && (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel)) {
+                            Page.leave-marker();
+                        }
+                    }
+                    moved => { if (Page.describing) { Page.move-marker(self.mouse-x / self.width, self.mouse-y / self.height); } }
+                    clicked => { if (root.pointed >= 0 && !Page.describing) { Page.open(root.pointed); } }
+                }
+            }
+
+            for button[i] in Page.buttons : Path {
+                visible: button.has-label;
+                width: area.width;
+                height: area.height;
+                viewbox-width: area.width / 1px;
+                viewbox-height: area.height / 1px;
+                commands: button.leader;
+                stroke: i == Page.selected || i == root.pointed || button.held ? Theme.ink : button.changed ? Theme.changed-line : Theme.line;
+                stroke-width: i == Page.selected || i == root.pointed || button.held ? 2px : 1.4px;
+            }
+            for button[i] in Page.buttons : Rectangle {
+                property <bool> selected: i == Page.selected;
+                property <bool> is-mark: button.shape == "";
+                visible: button.has-label || self.is-mark;
+                x: button.anchor-x - self.width / 2;
+                y: button.anchor-y - self.height / 2;
+                // On a shape only the end of its line; without one this is all there is of the button.
+                width: is-mark ? 20px : 11px;
+                height: self.width;
+                border-radius: self.width / 2;
+                border-width: is-mark ? 2px : 1.5px;
+                border-color: is-mark ? (selected ? Theme.ink : Theme.line) : Theme.ground;
+                background: button.held ? Theme.ink : selected ? Theme.accent : button.changed ? Theme.changed
+                    : !is-mark ? Theme.ink : i == root.pointed ? Theme.line : button.fixed ? Theme.body : Theme.key;
+            }
+            for button[i] in Page.buttons : Rectangle {
+                // As wide as its words.
+                width: min(Page.stage.column, button.fixed ? fixed.preferred-width : max(56px, label.preferred-width));
+                height: 34px;
+                x: button.on-left ? Page.stage.left - button.far - self.width : Page.stage.right + button.far;
+                y: button.y - self.height / 2;
+                visible: button.has-label;
+                fixed := Fixed {
+                    visible: button.fixed;
+                    width: button.fixed ? parent.width : 0px;
+                    height: 100%;
+                    button: button;
+                }
+                label := Label {
+                    visible: !button.fixed;
+                    enabled: button.has-label && !button.fixed;
+                    width: button.fixed ? 0px : parent.width;
+                    height: 100%;
+                    button: button;
+                    index: i;
+                    selected: i == Page.selected;
+                    pointed: i == root.pointed;
+                    clicked => { Page.open(i); }
+                    key(event) => {
+                        if (Page.describing) {
+                            if (event.text == Key.LeftArrow) { Page.nudge-marker(i, -1, 0); return accept; }
+                            if (event.text == Key.RightArrow) { Page.nudge-marker(i, 1, 0); return accept; }
+                            if (event.text == Key.UpArrow) { Page.nudge-marker(i, 0, -1); return accept; }
+                            if (event.text == Key.DownArrow) { Page.nudge-marker(i, 0, 1); return accept; }
+                        } else if (event.text == Key.Delete) {
+                            Page.normal(i);
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+            }
+        }
+    }
+
+    if root.scrolls && root.has-foot : Rectangle {
+        x: scroll.x + hole.x;
+        y: root.height - self.height;
+        width: hole.width;
+        height: root.foot;
+        background: Theme.hole;
+    }
+    if Page.has-sets : Segments {
+        x: 0;
+        y: root.alone ? 0px : root.height - self.height - root.under;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        upright: root.alone;
+        lines: Page.sets;
+        returns: "sets";
+        chosen(i) => { Page.choose-set(i); }
+    }
+    // Beside the mouse, where the labels end.
+    hold := Sheet {
+        property <bool> asks: Page.choosing-hold && !root.alone;
+        visible: self.asks;
+        x: root.width - self.width;
+        y: root.height - self.height - root.under;
+        width: 292px;
+        height: self.preferred-height;
+        VerticalLayout {
+            padding: Theme.gap;
+            padding-left: 18px;
+            spacing: 6px;
+            Heading { text: "Hold to use second actions"; wrap: word-wrap; }
+            Words {
+                accessible-label: "Hold to use second actions. " + self.text;
+                accessible-live-region: polite;
+                text: Page.second-hold.takes-keys ? "Press a key or a mouse button now, or click a button on the drawing."
+                    : "Press a mouse button now, or click it on the drawing. Keys cannot be used on this desktop.";
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Words {
+                    horizontal-stretch: 1;
+                    text: Page.second-hold.takes-keys ? "Your desktop may ask you to confirm the key." : "";
+                    font-size: Theme.hint;
+                    color: Theme.dim;
+                    vertical-alignment: center;
+                }
+                if hold.asks : Action { text: "Cancel"; clicked => { Page.stop-placing(); } init => { self.take-focus(); } }
+            }
+            if hold.asks && Page.second-hold.takes-keys && Page.other-keys.length > 0 : Rectangle {
+                height: ceil(Page.other-keys.length / 2) * 40px - 4px;
+                for key[i] in Page.other-keys : Action {
+                    x: mod(i, 2) * (self.width + 8px);
+                    y: floor(i / 2) * 40px;
+                    width: (parent.width - 8px) / 2;
+                    text: key;
+                    label: "Hold " + key;
+                    clicked => { Page.hold-other(i); }
+                }
+            }
+        }
+    }
+    held := Rectangle {
+        property <bool> shown: Page.when-second != "" && !root.alone;
+        visible: self.shown;
+        x: root.width - self.width;
+        y: root.height - self.height - root.under;
+        width: 272px;
+        height: self.preferred-height;
+        VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                Text {
+                    text: "Hold to use second actions";
+                    accessible-label: Page.when-second;
+                    font-size: Theme.hint;
+                    font-weight: 700;
+                    color: Theme.ink;
+                    vertical-alignment: center;
+                }
+                if held.shown : Action { text: "Change"; label: "Change what to hold"; returns: "hold"; clicked => { Page.change-hold(); } }
+            }
+            if held.shown : HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                // Without the last one this page is gone.
+                if Page.second-hold.key != "" : Chip { name: Page.second-hold.key; removed => { Page.forget-hold-key(); Focus.back = Page.second ? "hold" : "sets"; } }
+                if Page.second-hold.button != "" : Chip { name: Page.second-hold.button; removed => { Page.forget-hold-button(); Focus.back = Page.second ? "hold" : "sets"; } }
+            }
+            if held.shown && Page.second-hold.problem != "" : HorizontalLayout {
+                spacing: 8px;
+                Text { horizontal-stretch: 1; min-width: 0px; text: Page.second-hold.problem; font-size: Theme.hint; color: Theme.ink; horizontal-alignment: right; vertical-alignment: center; wrap: word-wrap; accessible-live-region: polite; }
+                if Page.second-hold.ask != "" : Action { text: Page.second-hold.ask; label: self.text + ": " + Page.second-hold.key; clicked => { Page.ask-for-key(); } }
+            }
+        }
+    }
+    // What concerns the whole mouse.
+    if !root.alone && !Page.second && !Page.describing : Rectangle {
+        x: root.width - self.width;
+        y: root.height - self.height - root.under;
+        width: row.preferred-width;
+        height: Theme.control;
+        // The name of the mouse leaves no room for it on the button.
+        if Page.question == Question.reset-mouse && root.reach != "" : Text {
+            // Over the words of the button.
+            x: 18px;
+            y: -self.height - 4px;
+            text: root.reach;
+            font-size: Theme.hint;
+            color: Theme.ink;
+        }
+        row := HorizontalLayout {
+            spacing: 8px;
+            // It comes with the first change, and moves nothing.
+            if Page.question != Question.remove-layout && Page.can-reset-mouse : Asking {
+                question: Question.reset-mouse;
+                quiet: true;
+                text: "Reset this mouse";
+                tip: root.reach;
+                about: root.reach;
+                sure: "Reset " + Page.short-name;
+                returns: "reset-mouse";
+                confirmed => { Page.reset-mouse(); Focus.back = "sets"; }
+            }
+            if Page.question == Question.nothing && Page.can-add-mouse : Action {
+                text: "Set up buttons";
+                tip: "Name and place the buttons of this mouse";
+                returns: "add-mouse";
+                clicked => { Page.add-mouse(); }
+            }
+            if Page.question == Question.nothing && Page.can-edit-mouse : Action {
+                text: "Edit buttons";
+                tip: "Their names and places, and a file to share";
+                returns: "add-mouse";
+                clicked => { Page.add-mouse(); }
+            }
+            // Without "Edit buttons", where they are otherwise.
+            if Page.question != Question.reset-mouse && Page.has-layout && !Page.can-edit-mouse : Layout { }
+        }
+    }
+}
