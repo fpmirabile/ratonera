@@ -1,6 +1,7 @@
 name: CI
 
-# One short job. What rarely changes is checked in packages.yml, only when it changes.
+# The tests, on each processor that has packages, in parts that run at the same time. release.yml
+# runs none and looks here. What rarely changes is checked in packages.yml, only when it changes.
 on:
   push:
     branches: [main]
@@ -14,7 +15,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # On main a release waits for them.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -23,14 +25,45 @@ env:
 
 jobs:
   check:
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.part }} (${{ matrix.on }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [lints, tests, window]
+        on: [x86_64, arm64]
+        # What the compiler says of the code is the same on both.
+        exclude:
+          - { part: lints, on: arm64 }
+        include:
+          - on: x86_64
+            runner: ubuntu-24.04
+          - on: arm64
+            runner: ubuntu-24.04-arm
+          # The second one is what people install. Tests refuse to compile with it.
+          - part: lints
+            run: |
+              cargo fmt --check
+              cargo clippy --workspace --all-targets --locked -- -D warnings
+              cargo clippy --locked -p ratonera-cli -p ratonera-daemon --features real-mice -- -D warnings
+          # First what someone who only adds a mouse needs to see.
+          - part: tests
+            run: |
+              cargo test --locked -p ratonera-model
+              cargo test --workspace --exclude ratonera-ui --locked
+          # Once more on a system without any font, where Slint ends the program if it finds none.
+          - part: window
+            run: |
+              cargo test -p ratonera-ui --locked
+              echo '<fontconfig/>' > "$RUNNER_TEMP/no-fonts.conf"
+              FONTCONFIG_FILE="$RUNNER_TEMP/no-fonts.conf" cargo test -p ratonera-ui --locked --test it -- pages:: typing:: describe:: clicks
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: The title says what kind of change it is
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && matrix.part == 'lints'
         run: |
           printf '%s\n' "$TITLE" | grep -qE '^(fix|feat|perf|revert|docs|test|refactor|ci|build|chore)(\([a-z0-9-]+\))?!?: .+' ||
             echo "::warning::Before merging, start the title with fix:, feat:, docs:... See CONTRIBUTING.md, Change the code."
@@ -46,49 +79,16 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .passed
-          key: ci-${{ steps.rust.outputs.version }}-${{ hashFiles('.cargo/**', 'crates/**', 'devices/**', 'Cargo.toml', 'Cargo.lock', 'clippy.toml', 'docs/adding-a-mouse.md', 'packaging/**', '.github/workflows/ci.yml') }}
+          key: ci-${{ matrix.part }}-${{ matrix.on }}-${{ steps.rust.outputs.version }}-${{ hashFiles('.cargo/**', 'crates/**', 'devices/**', 'Cargo.toml', 'Cargo.lock', 'clippy.toml', 'docs/adding-a-mouse.md', 'packaging/**', '.github/workflows/ci.yml') }}
           lookup-only: true
-      - if: steps.seen.outputs.cache-hit != 'true'
-        run: cargo fmt --check
+      # The libraries, which take most of the time.
       - if: steps.seen.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          key: ${{ matrix.part }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # First what someone who only adds a mouse needs to see.
       - if: steps.seen.outputs.cache-hit != 'true'
-        run: cargo test --locked -p ratonera-model
-      - if: steps.seen.outputs.cache-hit != 'true'
-        run: cargo clippy --workspace --exclude ratonera-ui --all-targets --locked -- -D warnings
-      # What people install. Tests refuse to compile with it.
-      - if: steps.seen.outputs.cache-hit != 'true'
-        run: cargo clippy --locked -p ratonera-cli -p ratonera-daemon --features real-mice -- -D warnings
-      - if: steps.seen.outputs.cache-hit != 'true'
-        run: cargo test --workspace --exclude ratonera-ui --locked
-      # The window builds a large library, so only when some code has changed. Its tests run the real
-      # service, which is made of all the rest.
-      - if: steps.seen.outputs.cache-hit != 'true'
-        id: window
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .passed-window
-          key: window-${{ steps.rust.outputs.version }}-${{ hashFiles('.cargo/**', 'crates/**', 'devices/**', 'Cargo.toml', 'Cargo.lock', 'clippy.toml', 'packaging/**', '.github/workflows/ci.yml') }}
-          lookup-only: true
-      - if: steps.seen.outputs.cache-hit != 'true' && steps.window.outputs.cache-hit != 'true'
-        run: cargo clippy -p ratonera-ui --all-targets --locked -- -D warnings
-      - if: steps.seen.outputs.cache-hit != 'true' && steps.window.outputs.cache-hit != 'true'
-        run: cargo test -p ratonera-ui --locked
-      # On a system without any font, where Slint ends the program if it finds none.
-      - if: steps.seen.outputs.cache-hit != 'true' && steps.window.outputs.cache-hit != 'true'
-        run: |
-          echo '<fontconfig/>' > "$RUNNER_TEMP/no-fonts.conf"
-          FONTCONFIG_FILE="$RUNNER_TEMP/no-fonts.conf" cargo test -p ratonera-ui --locked --test it -- pages:: typing:: describe:: clicks
-      - if: steps.seen.outputs.cache-hit != 'true' && steps.window.outputs.cache-hit != 'true'
-        run: touch .passed-window
-      - if: steps.seen.outputs.cache-hit != 'true' && steps.window.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .passed-window
-          key: ${{ steps.window.outputs.cache-primary-key }}
+        run: ${{ matrix.run }}
       - if: steps.seen.outputs.cache-hit != 'true'
         run: touch .passed
       - if: steps.seen.outputs.cache-hit != 'true'

@@ -57,4 +57,4 @@ A release has a package for pacman made by nfpm, which carries `reload-rules.sh`
 - The log is that of systemd: `journalctl --user -u ratonerad`, or "View logs" in the window. What is never in it: `safety.md`.
 
 ## CI
-`ci.yml` runs the tests, once for each state of the files. `packages.yml` runs `shellcheck`, `cargo-deny` and the packages, only when one of their files changes. `release.yml` keeps the pull request with the next version. Actions are pinned to a commit.
+`ci.yml` runs the lints, and the tests on x86_64 and ARM, once for each state of the files. `packages.yml` runs `shellcheck`, `cargo-deny` and the packages, only when one of their files changes. `release.yml` keeps the pull request with the next version. It builds and does not test: before it attaches the files it waits for `ci.yml` of the same commit. Do not make the checks required for `main`: GitHub runs none for the pull request of release-please, nor for one that changes only documents, and both would wait for ever. Actions are pinned to a commit.
