@@ -5,7 +5,6 @@
   "initial-version": "0.6.0",
   "bump-minor-pre-major": true,
   "draft": true,
-  "prerelease": true,
   "force-tag-creation": true,
   "pull-request-title-pattern": "chore: release ${version}",
   "changelog-sections": [
