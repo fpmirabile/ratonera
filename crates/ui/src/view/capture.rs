@@ -161,7 +161,8 @@ impl View {
                 }
             }
             Some(Mode::Record(recording)) => {
-                if !recording.key(code, down, now_ms) {
+                let goes_on = recording.key(code, down, now_ms);
+                if !goes_on {
                     self.stop_recording(false);
                 }
             }
