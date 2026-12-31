@@ -6,6 +6,7 @@
 //! the one that this crate was built with.
 pub mod desktop;
 pub mod gnome;
+pub mod gnome_shell;
 mod mouse;
 mod private_bus;
 pub mod x11;

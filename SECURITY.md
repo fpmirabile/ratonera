@@ -30,7 +30,7 @@ It sends none of this anywhere, and keeps only what you set or record yourself.
 
 - **Your mouse:** movement and buttons, to do what you have set.
 - **Your keyboard:** never in the background. Only what you type into its window, such as a macro that you record. For the key for second actions, your desktop tells it when that one key is pressed. A mouse that Linux takes for a whole keyboard is left out, unless its device file says that it is a mouse or you allow it yourself.
-- **The app in front:** which program it is, to switch the profile. Never the title of its window. To recognise a game, also the command that started it.
+- **The app in front:** which program it is, to switch the profile. The title of its window is never kept or passed on. To recognise a game, also the command that started it.
 
 ## What to watch out for
 

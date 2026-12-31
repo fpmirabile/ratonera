@@ -12,6 +12,7 @@ use ratonera_daemon::simulated::Simulated;
 use ratonera_daemon::store::Store;
 use ratonera_fakes::PrivateBus;
 use ratonera_fakes::desktop::{KWin, Kind, Logind, Program, Systemd};
+use ratonera_fakes::gnome_shell::{Shell, json};
 use ratonera_fakes::x11::{self, Computer};
 use ratonera_input::find::Watch;
 use ratonera_input::{InputEvent, OutputDevice};
@@ -87,7 +88,11 @@ impl Mice for Plugs {
 
     fn look(&mut self) -> Vec<Seen> {
         let mice = self.mice.lock().unwrap();
-        mice.iter().map(|(place, sim)| sim.seen(place)).collect()
+        let seen = |(place, sim): &(String, Simulated)| Seen {
+            nodes: vec![self.nodes.join(format!("event{place}"))],
+            ..sim.seen(place)
+        };
+        mice.iter().map(seen).collect()
     }
 
     fn touchpads(&self) -> Vec<Found> {
@@ -139,10 +144,12 @@ pub struct Service {
     pub dir: Dir,
     pub plugs: Plugs,
     /// See `Desktop`.
-    path: String,
+    pub path: String,
     patience: Duration,
     /// The socket of an X server.
     x11: Option<PathBuf>,
+    /// The socket of a compositor.
+    wayland: Option<PathBuf>,
     thread: Option<JoinHandle<Result<(), String>>>,
 }
 
@@ -181,6 +188,7 @@ impl Service {
             path,
             patience: shell::SWITCHING,
             x11: None,
+            wayland: None,
             thread: None,
         };
         service.run();
@@ -200,7 +208,7 @@ impl Service {
             bus: self.bus.address(),
             desktop: Some(Desktop {
                 system_bus: Some(self.system.socket().into()),
-                wayland: None,
+                wayland: self.wayland.clone(),
                 x11: self.x11.clone().map(|socket| X11 {
                     socket,
                     authority: PathBuf::new(),
@@ -230,13 +238,17 @@ impl Service {
         client.unwrap()
     }
 
-    /// As the window ends it.
     pub fn quit(&mut self) {
+        self.is_told_to_quit();
+        self.ends();
+    }
+
+    /// As the window does it.
+    pub fn is_told_to_quit(&self) {
         let program = Program::start(&self.bus);
         let name = "io.github.ratonera";
         let of = "io.github.ratonera.Daemon1";
         program.call(name, "/io/github/ratonera", of, "Quit", &());
-        self.ends();
     }
 
     pub fn ends(&mut self) {
@@ -496,6 +508,51 @@ fn a_desktop_that_says_nothing() {
     use_it(&client, settings());
     client.choose_profile(Some(&"game".into())).unwrap();
     when(&client, "the choice", |s| active(s) == "game");
+}
+
+/// GNOME on Wayland, whose compositor lists no windows. Without the extension it says what it said
+/// before, and with it the profile follows. Of the title nothing is left anywhere.
+#[test]
+fn the_profile_follows_on_gnome_with_the_extension() {
+    const TITLE: &str = "Letter to Anna";
+    let (mut service, _sim) = Service::start(|_, _| {});
+    service.client();
+    service.quit();
+    // It accepts, and has nothing for us.
+    let socket = service.dir.0.join("wayland-0");
+    let listener = UnixListener::bind(&socket).unwrap();
+    std::thread::spawn(move || while listener.accept().is_ok() {});
+    service.wayland = Some(socket);
+    let gnome = Shell::start(&service.bus);
+    service.run();
+    let client = service.client();
+    use_it(&client, settings());
+    when(&client, "no extension", |s| {
+        s.no_automatic_profiles.is_some()
+    });
+    gnome.front(&json("Game", 1, TITLE));
+    gnome.switch(true);
+    let state = when(&client, "the game", |s| active(s) == "game");
+    assert_eq!(state.no_automatic_profiles, None);
+    let mut seen = format!("{state:?} {:?}", client.programs().unwrap());
+    gnome.front(&json("Mail", 1, TITLE));
+    let state = when(&client, "the mail", |s| active(s) == "default");
+    seen += &format!("{state:?} {:?}", client.programs().unwrap());
+    service.quit();
+    assert!(seen.contains("Mail") && !seen.contains("Anna"), "{seen}");
+    let mut folders = vec![service.dir.0.clone()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).unwrap().flatten() {
+            let kind = entry.file_type().unwrap();
+            if kind.is_dir() {
+                folders.push(entry.path());
+            } else if kind.is_file() {
+                let file = fs::read(entry.path()).unwrap();
+                let file = String::from_utf8_lossy(&file).into_owned();
+                assert!(!file.contains("Anna"), "{:?}", entry.path());
+            }
+        }
+    }
 }
 
 /// Sway and i3 do not end what they have started when the person logs out. A service that stayed would

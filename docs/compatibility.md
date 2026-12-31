@@ -11,11 +11,13 @@ You have another one? [Add it](adding-a-mouse.md), no programming needed, or [te
 
 ## Desktops
 
-| Desktop | Profile follows the app in front | Touchpad settings |
-|---|---|---|
-| KDE Plasma, Cinnamon | Yes | Yes |
-| GNOME on Wayland | No, you choose the profile | Yes |
-| Sway, Hyprland, Xfce, MATE, i3 | Yes | No |
+| Desktop | Profile follows the app in front | Pointer speed of a mouse without DPI | Touchpad settings |
+|---|---|---|---|
+| KDE Plasma | Yes | Yes | Yes |
+| Cinnamon | Yes | One for all mice | Yes |
+| GNOME on Wayland | Only with the extension [Focused Window D-Bus](https://extensions.gnome.org/extension/5592/focused-window-d-bus/). Without it you choose the profile | One for all mice | Yes |
+| MATE | Yes | One for all mice | Yes |
+| Sway, Hyprland, Xfce, i3 | Yes | No | No |
 
 KDE Plasma was tried on a real computer, the others in virtual machines. The touchpad settings were not tried on a real touchpad yet: [tell us](https://github.com/fpmirabile/ratonera/issues/new/choose) how it goes.
 

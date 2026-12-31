@@ -4,7 +4,7 @@ mod file_dialog;
 mod private_bus;
 
 use private_bus::PrivateBus;
-use ratonera_ipc::contract::{TouchpadWorld, World};
+use ratonera_ipc::contract::{OneSpeedWorld, TouchpadWorld, World};
 use ratonera_ipc::fake::{FakeHost, gnome_touchpads, kde_touchpad};
 use ratonera_ipc::{
     ActiveProfile, Client, Fix, Host, KeyToHold, Link, Listener, Server, Session, TouchpadSettings,
@@ -22,6 +22,20 @@ impl Direct {
         let host = FakeHost::with_two_mice();
         host.in_front("desktop", "Desktop");
         Direct(host)
+    }
+
+    /// As on GNOME: only the mouse without a DPI shows it.
+    fn with_one_speed() -> Self {
+        let world = Self::new();
+        let session = world.connect(Box::new(|_| {}));
+        for mouse in session.state().unwrap().mice {
+            let has_dpi = mouse.mouse.capabilities.dpi.is_some();
+            world.0.edit(mouse.key, |m| {
+                m.speed.is_for_all = true;
+                m.speed.desktop = (!has_dpi).then_some(0);
+            });
+        }
+        world
     }
 
     fn with(touchpad: TouchpadState) -> Self {
@@ -148,6 +162,18 @@ impl World for OverTheBus {
     }
 }
 
+impl OneSpeedWorld for Direct {
+    fn unplug(&self, mouse: MouseKey) {
+        self.0.unplug(mouse);
+    }
+}
+
+impl OneSpeedWorld for OverTheBus {
+    fn unplug(&self, mouse: MouseKey) {
+        self.direct.unplug(mouse);
+    }
+}
+
 impl TouchpadWorld for OverTheBus {
     fn change_in_desktop(&self, touchpad: TouchpadKey, settings: TouchpadSettings) {
         self.direct.change_in_desktop(touchpad, settings);
@@ -172,6 +198,15 @@ mod direct {
 
 mod over_the_bus {
     ratonera_ipc::contract_tests!(super::OverTheBus::new());
+}
+
+mod one_speed {
+    ratonera_ipc::one_speed_contract_tests!(super::Direct::with_one_speed());
+}
+
+mod one_speed_over_the_bus {
+    use super::*;
+    ratonera_ipc::one_speed_contract_tests!(OverTheBus::of(Direct::with_one_speed()));
 }
 
 mod kde {

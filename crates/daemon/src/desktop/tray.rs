@@ -493,6 +493,7 @@ fn speeds(mouse: &MouseState, settings: &Settings, state: &State) -> Option<Entr
             Act::Speeds(mouse.key),
             match mouse.mouse.capabilities.dpi {
                 Some(_) => format!("DPI: {now}"),
+                None if mouse.speed.is_for_all => format!("Pointer speed, all mice: {now}"),
                 None => format!("Pointer speed: {now}"),
             },
         )

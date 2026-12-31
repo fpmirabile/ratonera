@@ -4,18 +4,21 @@
 use crate::battery;
 use crate::core::Core;
 use crate::desktop::apps::Places;
-use crate::desktop::kwin::{self, Ask, KWin, Pointers, Speed};
+use crate::desktop::gnome::Gnome;
+use crate::desktop::kwin::{self, KWin};
 use crate::desktop::kwin_file;
 use crate::desktop::screen;
 use crate::desktop::session::{self, Session};
+use crate::desktop::speed;
 use crate::desktop::start::Start;
 use crate::desktop::tray::Tray;
 use crate::desktop::wlroots::Wlroots;
 use crate::desktop::x11::X11;
-use crate::desktop::{self, Focus, FocusSource, Sources};
+use crate::desktop::{self, DISPLAY, Focus, FocusSource, GNOME, KWIN, Sources};
 use crate::host::Shared;
 use crate::linux::folder;
 use crate::log::log;
+use crate::orders::speed::{Ask, Speed, SpeedKeeper};
 use crate::orders::{Order, Rest, Seen, Starts, hold_key, touchpad};
 use crate::own_files;
 use crate::store::Store;
@@ -26,6 +29,7 @@ use ratonera_model::clock::{Clock, SystemClock, Time};
 use ratonera_model::ipc::MouseKey;
 use ratonera_model::wake::Wakeup;
 use ratonera_model::{DeviceSpec, printable};
+use std::collections::BTreeSet;
 use std::io;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
@@ -46,6 +50,8 @@ const QUIET: Duration = Duration::from_millis(100);
 const AT_LAST: Duration = Duration::from_secs(1);
 /// For a bus that is there and says nothing.
 const CONNECTING: Duration = Duration::from_secs(5);
+/// For the desktop, when we end and it has not taken a speed yet. The next service knows what is left.
+const LAST_SPEEDS: Duration = Duration::from_secs(3);
 /// For systemd, while a client waits. The window waits for five seconds.
 pub const SWITCHING: Duration = Duration::from_secs(4);
 
@@ -159,7 +165,7 @@ enum Input {
     Bus(Option<Connection>),
     /// From this one of the sources.
     Focus(usize, Focus),
-    Speed(Speed),
+    Speed(SpeedKeeper, Speed),
     Touchpad(touchpad::Said),
     Key(hold_key::Said),
     Session(Session),
@@ -167,7 +173,7 @@ enum Input {
     /// A client waits for the answer.
     SwitchStart(bool, mpsc::Sender<Result<Starts, String>>),
     /// The same, for a program and its argument.
-    Open([&'static str; 2], mpsc::Sender<Result<(), String>>),
+    Open(touchpad::Page, mpsc::Sender<Result<(), String>>),
     /// From the tray, with the token that lets the window come to the front.
     OpenWindow(Option<String>),
     /// The program, and why not.
@@ -202,9 +208,10 @@ pub fn run(outside: Outside) -> Result<(), String> {
             let late = |_| Err("systemd does not answer.".into());
             answer.unwrap_or_else(late).map_err(Error::Failed)
         },
-        move |[program, page]| {
+        move |page| {
+            let program = page.0;
             let (reply, answer) = mpsc::channel();
-            let _ = to_open.send(Input::Open([program, page], reply));
+            let _ = to_open.send(Input::Open(page, reply));
             let answer = answer.recv_timeout(patience);
             let late = |_| Err(format!("Nobody knows whether {program} has started."));
             answer.unwrap_or_else(late).map_err(Error::Failed)
@@ -233,6 +240,7 @@ pub fn run(outside: Outside) -> Result<(), String> {
         watch: None,
         devices,
         sources: Sources::default(),
+        speeds: BTreeSet::new(),
         sleeps: false,
         waits: None,
         bus: None,
@@ -255,7 +263,7 @@ struct Shell {
     ask: UnboundedSender<Ask>,
     ask_touchpads: UnboundedSender<touchpad::Ask>,
     ask_keys: UnboundedSender<hold_key::Ask>,
-    /// For `Pointers`, `touchpad::run` and `hold_key::run`, once there is a bus.
+    /// For `speed::run`, `touchpad::run` and `hold_key::run`, once there is a bus.
     asked: Option<(
         UnboundedReceiver<Ask>,
         UnboundedReceiver<touchpad::Ask>,
@@ -269,8 +277,10 @@ struct Shell {
     watch: Option<Watch>,
     /// The folder with the person's own device files.
     devices: PathBuf,
-    /// KWin, and wlroots or X11.
+    /// Of the window in front.
     sources: Sources,
+    /// Desktops that can change the speed of the pointer. The first one does.
+    speeds: BTreeSet<SpeedKeeper>,
     sleeps: bool,
     /// The computer waits for us before it sleeps.
     waits: Option<OwnedFd>,
@@ -383,7 +393,7 @@ impl Shell {
             let is_new = !orders.is_empty();
             for order in orders {
                 if order == Order::Stop {
-                    self.stop().await;
+                    self.stop(arrives).await;
                     return Ok(());
                 }
                 self.carry_out(order);
@@ -437,13 +447,7 @@ impl Shell {
                 }
             }
             Input::Focus(source, focus) => self.focus(source, focus),
-            Input::Speed(Speed::Is(key, speed)) => {
-                self.shared.with(|core| core.desktop_speed(key, speed));
-            }
-            Input::Speed(Speed::CanChange(can)) => {
-                let why = (!can).then(|| NO_SPEED.to_owned());
-                self.shared.with(|core| core.no_desktop_speed(why));
-            }
+            Input::Speed(keeper, speed) => self.speed(keeper, speed),
             Input::Touchpad(said) => self.shared.with(|core| core.touchpad_said(said)),
             Input::Key(said) => self.shared.with(|core| core.key_said(said)),
             Input::Session(session) => self.session(session),
@@ -462,10 +466,11 @@ impl Shell {
                     let _ = reply.send(done);
                 });
             }
-            Input::Open([program, page], reply) => {
+            Input::Open((program, args), reply) => {
                 let start = self.start.clone();
+                let args: Vec<String> = args.iter().map(ToString::to_string).collect();
                 tokio::spawn(async move {
-                    let _ = reply.send(launch(start, program, &[page.into()], None).await);
+                    let _ = reply.send(launch(start, program, &args, None).await);
                 });
             }
             Input::OpenWindow(token) => {
@@ -564,6 +569,9 @@ impl Shell {
             Order::DesktopSpeed(key, speed) => {
                 let _ = self.ask.send(Ask::Speed(key, speed));
             }
+            Order::DesktopSpeedBack(key, speed) => {
+                let _ = self.ask.send(Ask::Back(key, speed));
+            }
             Order::LookAtSpeeds => drop(self.ask.send(Ask::Look)),
             Order::Touchpad(ask) => drop(self.ask_touchpads.send(ask)),
             Order::HoldKey(ask) => drop(self.ask_keys.send(ask)),
@@ -597,9 +605,22 @@ impl Shell {
     }
 
     /// Every mouse is handed back before anything else ends.
-    async fn stop(self) {
+    async fn stop(mut self, mut arrives: UnboundedReceiver<Input>) {
         log("Handing the mice back.");
-        drop(self.service);
+        drop(std::mem::take(&mut self.service));
+        let speeds = async {
+            let is_under_way = |shell: &Self| shell.shared.with(|core| core.is_speed_under_way());
+            let mut waits = is_under_way(&self);
+            while waits && let Some(input) = arrives.recv().await {
+                if let Input::Speed(keeper, speed) = input {
+                    // What the desktop has now comes next, and takes the note away.
+                    let is_done = matches!(speed, Speed::Done(_));
+                    self.speed(keeper, speed);
+                    waits = is_done || is_under_way(&self);
+                }
+            }
+        };
+        let _ = timeout(LAST_SPEEDS, speeds).await;
         if let Some(bus) = &self.bus {
             kwin::unload(bus).await;
         }
@@ -620,20 +641,32 @@ impl Shell {
         // systemd may still have the name of a compositor from the session before.
         let wayland = desktop.wayland.filter(|socket| socket.exists());
         match (wayland, desktop.x11) {
-            (Some(socket), _) => self.follow_focus(
-                1,
-                Wlroots {
-                    socket,
-                    patience: desktop::ANSWER,
-                },
-            ),
-            (None, Some(x11)) => self.follow_focus(1, x11),
-            (None, None) => self.focus(1, Focus::NotHere),
+            (Some(socket), _) => {
+                self.follow_focus(
+                    DISPLAY,
+                    Wlroots {
+                        socket,
+                        patience: desktop::ANSWER,
+                    },
+                );
+                match bus.clone() {
+                    Some(bus) => self.follow_focus(GNOME, Gnome { bus }),
+                    None => self.focus(GNOME, Focus::NotHere),
+                }
+            }
+            // GNOME on X11 needs no extension.
+            (None, x11) => {
+                self.focus(GNOME, Focus::NotHere);
+                match x11 {
+                    Some(x11) => self.follow_focus(DISPLAY, x11),
+                    None => self.focus(DISPLAY, Focus::NotHere),
+                }
+            }
         }
         self.bus = bus.clone();
         let (Some(bus), Some((asked, asked_touchpads, asked_keys))) = (bus, self.asked.take())
         else {
-            self.focus(0, Focus::NotHere);
+            self.focus(KWIN, Focus::NotHere);
             return self.shared.with(|core| {
                 core.no_desktop_speed(Some(NO_SPEED.into()));
                 core.touchpad_said(touchpad::Said::Nobody);
@@ -650,10 +683,10 @@ impl Shell {
             first_word: kwin::FIRST_WORD,
             patience: kwin::PATIENCE,
         };
-        self.follow_focus(0, kwin);
+        self.follow_focus(KWIN, kwin);
         let inbox = self.inbox.clone();
-        let tell = move |speed| drop(inbox.send(Input::Speed(speed)));
-        tokio::spawn(Pointers::run(bus.clone(), asked, tell));
+        let tell = move |keeper, speed| drop(inbox.send(Input::Speed(keeper, speed)));
+        tokio::spawn(speed::run(bus.clone(), path.clone(), asked, tell));
         let inbox = self.inbox.clone();
         let tell = move |said| drop(inbox.send(Input::Touchpad(said)));
         tokio::spawn(desktop::touchpad::run(
@@ -726,6 +759,29 @@ impl Shell {
         }
         self.sources.said(number, focus, self.clock.now());
         self.say_no_focus();
+    }
+
+    fn speed(&mut self, from: SpeedKeeper, speed: Speed) {
+        match speed {
+            Speed::Is(whose, speed) => self.shared.with(|core| core.desktop_speed(whose, speed)),
+            Speed::Done(whose) => self.shared.with(|core| core.speed_order_is_done(whose)),
+            Speed::CanChange(can) => {
+                let before = self.speeds.first().copied();
+                match can {
+                    true => self.speeds.insert(from),
+                    false => self.speeds.remove(&from),
+                };
+                let now = self.speeds.first().copied();
+                self.shared.with(|core| match now {
+                    Some(keeper) => core.speed_is_kept_by(keeper),
+                    None => core.no_desktop_speed(Some(NO_SPEED.into())),
+                });
+                // What it has said before counted for the other one.
+                if now.is_some() && now != Some(from) && now != before {
+                    let _ = self.ask.send(Ask::Look);
+                }
+            }
+        }
     }
 
     fn say_no_focus(&mut self) {

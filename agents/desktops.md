@@ -6,9 +6,9 @@ For `crates/daemon/src/desktop/`. Buttons, macros, DPI and lights do not depend 
 
 | Task | KDE | Sway, Hyprland and similar | X11 | GNOME |
 |---|---|---|---|---|
-| Which program is in front | KWin script | `wlr-foreign-toplevel-management` | `_NET_ACTIVE_WINDOW` | Not possible without an extension |
-| Pointer speed of one mouse | KWin on D-Bus | Not built | Not built | Not built |
-| Settings of touchpads (`touchpads.md`) | KWin, for each | Not built | Cinnamon, as GNOME | `gsettings`, for all together |
+| Which program is in front | KWin script | `wlr-foreign-toplevel-management` | `_NET_ACTIVE_WINDOW` | With an extension that the person has |
+| Pointer speed | KWin on D-Bus, for each mouse | Not built | Cinnamon and MATE, as GNOME | `gsettings`, for all mice together |
+| Settings of touchpads (`touchpads.md`) | KWin, for each | Not built | Cinnamon and MATE, as GNOME | `gsettings`, for all together |
 | A key held for the second actions | From Plasma 6 | Hyprland; not Sway | If the desktop has the portal | From 48 |
 | Tray icon | Yes | If the bar has a tray; swaybar shows no menu | If the panel has one; i3bar does not show ours | With an extension |
 | Start with the computer | systemd | Hyprland 0.57: systemd. Sway: a line | Cinnamon: systemd. Xfce, MATE, LXQt: `autostart`. i3: a line | systemd |
@@ -68,16 +68,18 @@ Any window manager with `_NET_ACTIVE_WINDOW` in `_NET_SUPPORTED` (`x11.rs`).
 ## GNOME on Wayland
 **No program outside the shell can ask which window is in front** (read in GNOME Shell and Mutter 49.0).
 - `org.gnome.Shell.Introspect` has it, and answers only two portals [verified: js/misc/introspect.js]. Taking the name of one of them would be a trick, and is out of the question. `Eval` needs "unsafe mode". Mutter has no protocol that lists windows [verified: src/meson.build:1160-1200].
-- An extension could, but has to name each version of GNOME, twice a year a new one, and costs the person clicks.
+- An extension can, but has to name each version of GNOME, twice a year a new one. **We write none, bring none along and ask nobody to install one.** What is there is used.
 - Half a way: Mutter keeps `_NET_ACTIVE_WINDOW` on its Xwayland [verified: src/x11/meta-x11-display.c:2245-2280], so games on X11 could be recognised, and the rest as "something else". Not built.
 
-### What an extension would give
-`focused-window-dbus@flexagoon.com` from extensions.gnome.org, version 12, for GNOME 49 to 51. The download has no licence file: look that up before relying on it. Not used by the program yet. All of this [VM], GNOME 51.2:
-- **Install:** `InstallRemoteExtension` of `org.gnome.Shell.Extensions`, asked of `org.gnome.Shell` at `/org/gnome/Shell`. GNOME shows its own question, and the answer is `successful`. It works at once, without a new login. The separate service `org.gnome.Shell.Extensions` is no way: it ends with `NoReply` after about 2.5 s, while the question is still open.
-- **Ask:** `Get` at `/org/gnome/shell/extensions/FocusedWindow`, interface `org.gnome.shell.extensions.FocusedWindow`. The answer is JSON with `wm_class`, `wm_class_instance`, `pid`, `id`, `title` and more, and `{}` without a window.
-- **Be told:** the signal `FocusChanged(s)` there, with the same JSON.
+### The extension "Focused Window D-Bus"
+`focused-window-dbus@flexagoon.com` from extensions.gnome.org (`gnome.rs`). While it is there and on, profiles follow the app; otherwise the window says that they cannot. Version 12 is for GNOME 49 to 51, and its download has no licence file. All of this [VM], GNOME 51.2:
+- **Ask:** `Get` at `/org/gnome/shell/extensions/FocusedWindow` of `org.gnome.Shell`, interface `org.gnome.shell.extensions.FocusedWindow`. The answer is JSON with `wm_class`, `wm_class_instance`, `pid`, `id`, `title` and more, and `{}` without a window. We ask when the shell or the extension has come, and never again.
+- **Be told:** the signal `FocusChanged(s)` there, with the same JSON. Also when the overview closes over a window that was opened behind it.
+- **On or off:** the signal `ExtensionStateChanged(s, a{sv})` of `org.gnome.Shell.Extensions` at `/org/gnome/Shell`, with the id as its first argument, `state` (a double: 1 works, 2 does not, 7 and 8 on the way, 99 removed) and `enabled`, which is what the person wants. The service `org.gnome.Shell.Extensions` repeats it at another path.
+- **While the screen is locked** GNOME switches it off: `state` 7 and 2, `enabled` still true, and nothing answers at the path. Afterwards 8 and 1. So this is no news: the profile stays, and after the lock we ask once.
 - **Gap:** the signal comes when another *program* is in front, not another window of the same one: `Get` then knows more than the last signal.
-- **Titles of windows are in every answer and signal.** We never want them: read the class and the pid, and let nothing else reach a log or a file.
+- **Titles of windows are in every answer and signal.** `Front` in `gnome.rs` reads the class and the pid while the message is taken apart, and makes no copy of the rest. An answer that it does not understand is no window, without an error: `serde_json` would quote the title in it.
+- On X11 it is not asked: `x11.rs` knows more there.
 
 ## A key held for the second actions
 `org.freedesktop.portal.GlobalShortcuts` (`hold_key.rs`, and `keys_to_hold.rs` decides when). The desktop tells us "down" and "up" of the one key that the person has chosen, and nothing of the others. **Only tried with a made-up portal so far.** `cargo run -p ratonera-daemon --example held_key` prints what a real one tells; a person runs it. Read in: xdg-desktop-portal 1.22.2, xdg-desktop-portal-kde, KWin and kglobalacceld 6.8.4, xdg-desktop-portal-gnome 48.0 and 51.0, xdg-desktop-portal-hyprland 1.5.0, xdg-desktop-portal-wlr 0.9.0.
@@ -103,8 +105,26 @@ Any window manager with `_NET_ACTIVE_WINDOW` in `_NET_SUPPORTED` (`x11.rs`).
 - **Sway, Cinnamon, MATE and Xfce have no such portal** [verified: xdg-desktop-portal-wlr, xapp]. There only a button of the mouse can be held, and the window says so.
 - **X11: `XGrabKey` is not used.** While a grabbed key is down the server sends *every* key to whoever has grabbed it [verified: X11 protocol, GrabKey]. We would read what is typed, and the app would not get what the buttons send.
 
-## Pointer speed on other desktops
-Not built. How each one sets it, for whoever builds it. All [VM]: pixels for 200 slow steps of the mouse at the slowest, normal and fastest value.
+## Pointer speed
+It belongs to the desktop. We change it only where the desktop keeps the new value itself, tells the one of now, and says when it has the old one again: the old one is noted before the change, and the note goes when it is back (`speeds_before.rs`). The note names our own values too: if the desktop has another one when it is to get the old one back, the person has chosen it since, and it stays. Each desktop has notes of its own (`SpeedKeeper`), because one person can use two.
+
+### GNOME, Cinnamon, MATE
+`desktop/speed.rs` and `gsettings.rs`, with the program `gsettings` as for touchpads.
+- **One value for all mice.** The page says "Pointer speed, all mice", and "Reset this mouse" and "Reset all mice" say that it goes back for all. It stays when the mouse is unplugged, so it goes back without one too (`State::changed_speed`). A mouse with a DPI of its own does not show it: whoever changes something there means that mouse.
+- Which desktop it is: `org.gnome.Shell` without Budgie, `org.Cinnamon` or `org.mate.SettingsDaemon` on the bus.
+- **Asked** when the desktop comes, when somebody opens the window, and after a `Notify` of dconf about that folder.
+- MATE counts from 1.0 to 10.0, and -1.0 is "as delivered", which is the middle [verified: mate-settings-daemon 1.28.0 `plugins/mouse/msd-mouse-manager.c`, `set_motion_libinput`]. For a number outside of that nothing is offered.
+- Seen on all three [VM]: a change in the window and one in the settings of the desktop show on the other side, the pointer moves accordingly, a service that was killed knows the old value, and what the person had never chosen is unset again in dconf. Also without the mouse: unplugged, "Reset all mice" gives the old value back, and one that the person has set since stays. Quitting right after a reset takes 0.03 to 0.05 s and leaves no note.
+
+### Not built
+The same goes for the settings of touchpads.
+- **Sway, Hyprland, i3 and other X11 without a desktop:** none of them keeps it. On Sway a reload sets every device back to its configuration file [verified: sway 1.12 `sway/input/input-manager.c`:612-622, `sway/input/libinput.c`:359], and so does a new login. We would have to set it again each time, and guess whether the person has changed the file meanwhile. Hyprland does not tell what is set for one device either [verified: Hyprland 0.57.2 `src/ipc/s1/Commands.cpp`:885-899]. A person uses the settings file there.
+- **Xfce** keeps it, for each device (channel `pointers` of xfconf), but does not say what is in force [verified: xfce4-settings 4.20.1 `xfsettingsd/pointers.c`; VM: 4.20.5]:
+  - What was never chosen is not in the channel. Only the X server has it, and `x11.rs` would need XInput for that.
+  - Taking a value out of the channel changes nothing until the next login. To give back, the old value has to be written first and then taken out, two steps that can be interrupted.
+  - What is written while the touchpad is off is kept and not in force, also after it is on again; it comes at the next login. Then the channel and the X server disagree, and nobody can say what the setting is.
+
+How each one sets it. All [VM]: pixels for 200 slow steps of the mouse at the slowest, normal and fastest value.
 
 | Desktop | Command | For | Pixels |
 |---|---|---|---|
@@ -116,7 +136,7 @@ Not built. How each one sets it, for whoever builds it. All [VM]: pixels for 200
 | Hyprland 0.57 | `hyprctl eval 'hl.device({name="<name>", sensitivity=N})'`; for all: `hl.config({input={sensitivity=N}})` | one or all | 99, 191, not tried |
 | X11 without a desktop | `xinput set-prop "pointer:<name>" 'libinput Accel Speed' N` | one | 99, 189, 190 |
 
-- N goes from -1 to 1 except on MATE. The device to set is **our virtual mouse**, because the real one is taken.
+- N goes from -1 to 1 except on MATE. Where each device has its own, the one to set is **our virtual mouse**, because the real one is taken.
 - Xfce sets it again when the virtual mouse comes back. Hyprland forgets it with `hyprctl reload`, and its older `hyprctl keyword` answers "unknown request".
 
 ## Login, lock and sleep

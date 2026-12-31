@@ -957,6 +957,11 @@ fn hints_are_read_after_the_name() {
         ),
         // The words of a tooltip.
         ("settings", "Reset all mice", "Profiles and macros stay"),
+        (
+            "settings-reset-speed-of-all",
+            "Reset all mice",
+            "Also the pointer speed of all mice. Profiles and macros stay",
+        ),
         ("in-a-game", "Profile", "Factorio"),
     ] {
         let rows = with_role(&Hand::in_scene(scene).app, AccessibleRole::Button);
@@ -2044,6 +2049,7 @@ fn few_buttons_are_green() {
         "Remove this layout",
         "Reset Factorio for all mice",
         "Reset G502 X PLUS",
+        "Reset USB Gaming Mouse",
         "Reset all mice",
         "Restart",
         "Restart Ratonera service",

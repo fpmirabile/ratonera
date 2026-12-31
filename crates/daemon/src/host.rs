@@ -1,7 +1,7 @@
 //! `Core` as the clients see it, and shared between the threads: the bus thread calls the sessions,
 //! and the thread of `shell` everything else.
 use crate::core::Core;
-use crate::orders::Starts;
+use crate::orders::{Starts, touchpad};
 use ratonera_ipc::{
     Error, Fix, Host, Listener, Program, Result, Revision, Session, SharedMouse, State,
     TouchpadSettings,
@@ -21,7 +21,7 @@ struct Inner {
     /// Programs that a profile can be for, without those in front lately.
     installed: Box<dyn Fn() -> Vec<Program> + Send + Sync>,
     switch_start: Box<dyn Fn(bool) -> Result<Starts> + Send + Sync>,
-    open: Box<dyn Fn([&'static str; 2]) -> Result<()> + Send + Sync>,
+    open: Box<dyn Fn(touchpad::Page) -> Result<()> + Send + Sync>,
 }
 
 impl Shared {
@@ -34,7 +34,7 @@ impl Shared {
         poke: impl Fn() + Send + Sync + 'static,
         installed: impl Fn() -> Vec<Program> + Send + Sync + 'static,
         switch_start: impl Fn(bool) -> Result<Starts> + Send + Sync + 'static,
-        open: impl Fn([&'static str; 2]) -> Result<()> + Send + Sync + 'static,
+        open: impl Fn(touchpad::Page) -> Result<()> + Send + Sync + 'static,
     ) -> Self {
         Shared(Arc::new(Inner {
             core: Mutex::new(core),

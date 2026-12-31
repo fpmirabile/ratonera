@@ -25,6 +25,8 @@ ratonera-sim.workspace = true
 ratonera-ipc.workspace = true
 toml.workspace = true
 serde.workspace = true
+# What an extension of GNOME says. The parts below have it already.
+serde_json.workspace = true
 # The desktop is reached over D-Bus. "net", "signal" and "process" need nothing that is not there
 # already.
 zbus.workspace = true

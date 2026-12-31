@@ -2,15 +2,17 @@
 //! it is in `contract`.
 use crate::common::*;
 use ratonera_daemon::core::{Core, NOBODY, SETTLE};
+use ratonera_daemon::orders::speed::SpeedKeeper;
 use ratonera_daemon::orders::{App, Order, Rest, Seen};
 use ratonera_daemon::simulated::Simulated;
 use ratonera_daemon::store::Store;
 use ratonera_daemon::{Command, End, Notice, Status};
-use ratonera_ipc::{Error, Fix, Link, MouseState, Revision, Why};
+use ratonera_ipc::{ChangedSpeed, Error, Fix, Link, MouseState, Revision, Why};
 use ratonera_model::clock::FakeClock;
 use ratonera_model::ipc::{Battery, MouseKey};
 use ratonera_model::{
-    BTN_EXTRA, BTN_SIDE, ButtonId, Config, DESKTOP, DpiSettings, Mouse, Problems, Settings,
+    BTN_EXTRA, BTN_SIDE, ButtonId, Buttons, Config, DESKTOP, DpiSettings, Lifetime, Mouse, Path,
+    Problems, Setting, Settings,
 };
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -93,6 +95,10 @@ impl Test {
             } = order
             {
                 self.run = *run;
+            }
+            // The desktop is done with it, and has not said yet what it has now.
+            if let Order::DesktopSpeed(key, _) | Order::DesktopSpeedBack(key, _) = order {
+                self.core.speed_order_is_done(*key);
             }
         }
         orders
@@ -816,8 +822,8 @@ fn two_of_the_same_model_share_their_settings() {
 #[test]
 fn the_speed_of_the_desktop_is_put_back_when_that_is_possible() {
     let mut t = Test::in_use();
-    let speed = |speed| [Order::DesktopSpeed(FIRST, speed)];
-    t.core.desktop_speed(FIRST, Some(0.25));
+    let speed = |speed| [Order::DesktopSpeed(Some(FIRST), speed)];
+    t.core.desktop_speed(Some(FIRST), Some(0.25));
     t.core.set_desktop_speed(FIRST, 4).unwrap();
     t.core.set_desktop_speed(FIRST, 5).unwrap();
     assert_eq!(t.orders(), [speed(0.4), speed(0.5)].concat());
@@ -828,55 +834,249 @@ fn the_speed_of_the_desktop_is_put_back_when_that_is_possible() {
     let mut t = Test::on(t.dir);
     t.core.seen(vec![seen("1")]);
     t.orders();
-    t.core.desktop_speed(FIRST, Some(0.5));
-    assert_eq!(t.orders(), speed(0.25));
-    t.core.desktop_speed(FIRST, Some(0.25));
+    t.core.desktop_speed(Some(FIRST), Some(0.5));
+    assert_eq!(t.orders(), [Order::DesktopSpeedBack(Some(FIRST), 0.25)]);
+    t.core.desktop_speed(Some(FIRST), Some(0.25));
     // From here on it is the person's, whatever they choose.
     t.core.no_desktop_speed(Some("KWin has gone.".into()));
-    t.core.desktop_speed(FIRST, Some(0.7));
+    t.core.desktop_speed(Some(FIRST), Some(0.7));
     let mut t = Test::on(t.dir);
     t.core.seen(vec![seen("1")]);
     t.orders();
-    t.core.desktop_speed(FIRST, Some(0.7));
+    t.core.desktop_speed(Some(FIRST), Some(0.7));
     assert_eq!(t.orders(), []);
+}
+
+/// Each click counts from what is shown.
+#[test]
+fn an_older_speed_does_not_replace_a_newer_one() {
+    let mut t = Test::in_use();
+    t.core.desktop_speed(Some(FIRST), Some(0.0));
+    let shown = |t: &Test| t.mouse().speed.desktop;
+    for speed in [1, 2] {
+        t.core.set_desktop_speed(FIRST, speed).unwrap();
+    }
+    t.core.take_orders();
+    for (speed, seen) in [(0.0, 2), (0.1, 2), (0.3, 3)] {
+        t.core.desktop_speed(Some(FIRST), Some(speed));
+        assert_eq!(shown(&t), Some(seen));
+        t.core.speed_order_is_done(Some(FIRST));
+    }
+}
+
+/// The desktop is slower than the person. What it had for a moment would count as theirs afterwards.
+#[test]
+fn a_speed_stays_noted_while_a_change_is_under_way() {
+    let mut t = Test::in_use();
+    t.core.desktop_speed(Some(FIRST), Some(0.25));
+    let mut slow = vec![];
+    for _ in 0..2 {
+        t.core.set_desktop_speed(FIRST, 5).unwrap();
+        let note = fs::read_to_string(t.dir.0.join("state/speeds").join(MODEL)).unwrap();
+        assert_eq!(note, "0.25\n\n0.5");
+        t.core.give_back(FIRST).unwrap();
+        slow.extend(t.core.take_orders());
+    }
+    let mut last = 0.0;
+    for order in slow {
+        if let Order::DesktopSpeed(key, speed) | Order::DesktopSpeedBack(key, speed) = order {
+            t.core.speed_order_is_done(key);
+            t.core.desktop_speed(key, Some(speed));
+            last = speed;
+        }
+        // Before the last one is carried out.
+        if last == 0.5 {
+            assert_eq!(t.mouse().speed.desktop_before, Some(3));
+        }
+    }
+    assert_eq!((last, t.mouse().speed.desktop_before), (0.25, None));
+
+    // The one of another mouse of this model is under way.
+    t.core.seen(vec![seen("1"), seen("2")]);
+    t.core.desktop_speed(Some(MouseKey(2)), Some(0.25));
+    t.core.set_desktop_speed(FIRST, 6).unwrap();
+    t.core.give_back(FIRST).unwrap();
+    t.core.take_orders();
+    t.core.speed_order_is_done(Some(FIRST));
+    t.core.speed_order_is_done(Some(FIRST));
+    t.core.desktop_speed(Some(FIRST), Some(0.25));
+    assert_eq!(t.mouse().speed.desktop_before, Some(3));
+    t.core.speed_order_is_done(Some(MouseKey(2)));
+    t.core.desktop_speed(Some(MouseKey(2)), Some(0.25));
+    assert_eq!(t.mouse().speed.desktop_before, None);
+
+    // A desktop that has gone does nothing any more.
+    t.core.set_desktop_speed(FIRST, 6).unwrap();
+    t.core.no_desktop_speed(Some("KWin has gone.".into()));
+    t.core.give_back(FIRST).unwrap();
+    t.core.desktop_speed(Some(FIRST), Some(0.25));
+    assert_eq!(t.mouse().speed.desktop_before, None);
+}
+
+/// Nobody carries out what comes after the end, so nobody may wait for it. The next service does it.
+#[test]
+fn who_stops_does_not_wait_for_what_is_ordered_afterwards() {
+    let mut t = Test::in_use();
+    t.core.desktop_speed(Some(FIRST), Some(0.25));
+    t.core.set_desktop_speed(FIRST, 5).unwrap();
+    t.orders();
+    t.core.no_desktop_speed(Some("KWin has gone.".into()));
+    t.core.give_back(FIRST).unwrap();
+    t.core.stop();
+    t.core.desktop_speed(Some(FIRST), Some(0.5));
+    assert!(!t.core.is_speed_under_way());
+    let mut t = Test::on(t.dir);
+    t.core.seen(vec![seen("1")]);
+    t.orders();
+    t.core.desktop_speed(Some(FIRST), Some(0.5));
+    assert_eq!(t.orders(), [Order::DesktopSpeedBack(Some(FIRST), 0.25)]);
+}
+
+/// What the person sets in the desktop afterwards counts, whether anybody was there to see it or not.
+#[test]
+fn what_the_person_has_chosen_since_is_not_replaced() {
+    type Act = fn(&mut Test, MouseKey);
+    let give_back: Act = |t, key| assert!(t.core.give_back(key).is_ok());
+    let give_back_all: Act = |t, _| assert!(t.core.give_back_all().is_ok());
+    let set: Act = |t, key| t.core.set_desktop_speed(key, 6).unwrap();
+    let nothing: Act = |_, _| {};
+    let refused: Act = |t, key| {
+        t.core.give_back(key).unwrap();
+        t.orders();
+        t.core.desktop_speed(Some(key), Some(1.0));
+    };
+    let away: Act = |t, _| {
+        t.core.seen(vec![]);
+        t.core.give_back_all().unwrap();
+    };
+    // The desktop had -0.25 and has 1.0 from us. Then what happens, what it has when the mouse comes back,
+    // what the person does, what the desktop is told, and which step is noted after all that.
+    for (before, now, then, told, noted) in [
+        (away, 0.4, nothing, None, None),
+        (away, 1.0, nothing, Some(-0.25), Some(-3)),
+        (away, -0.25, nothing, None, None),
+        (refused, 0.4, nothing, None, None),
+        (nothing, 0.4, give_back, None, None),
+        (nothing, 0.4, give_back_all, None, None),
+        (nothing, 1.0, give_back, Some(-0.25), Some(-3)),
+        (nothing, 0.4, set, Some(0.6), Some(4)),
+        (nothing, 1.0, set, Some(0.6), Some(-3)),
+    ] {
+        for is_same_service in [true, false] {
+            let mut t = Test::in_use();
+            t.core.desktop_speed(Some(FIRST), Some(-0.25));
+            t.core.set_desktop_speed(FIRST, 10).unwrap();
+            t.orders();
+            t.core.desktop_speed(Some(FIRST), Some(1.0));
+            before(&mut t, FIRST);
+            t.core.seen(vec![]);
+            if !is_same_service {
+                t = Test::on(t.dir);
+            }
+            t.core.seen(vec![seen("1")]);
+            let key = t.mouse().key;
+            t.orders();
+            t.core.desktop_speed(Some(key), Some(now));
+            then(&mut t, key);
+            let orders = t.orders().into_iter().filter_map(|order| match order {
+                Order::DesktopSpeed(_, speed) | Order::DesktopSpeedBack(_, speed) => Some(speed),
+                _ => None,
+            });
+            assert_eq!(orders.collect::<Vec<_>>(), Vec::from_iter(told));
+            assert_eq!(t.mouse().speed.desktop_before, noted, "{now} {told:?}");
+        }
+    }
+}
+
+/// As with a note of 0.6.0: nobody knows what was ours.
+#[test]
+fn a_note_that_does_not_say_what_was_ours() {
+    let t = Test::in_use();
+    let speeds = t.dir.0.join("state/speeds");
+    fs::create_dir_all(&speeds).unwrap();
+    fs::write(
+        speeds.join(MODEL),
+        "-0.25
+put it back",
+    )
+    .unwrap();
+    let mut t = Test::on(t.dir);
+    t.core.seen(vec![seen("1")]);
+    t.orders();
+    t.core.desktop_speed(Some(FIRST), Some(0.4));
+    assert_eq!(t.orders(), [Order::DesktopSpeedBack(Some(FIRST), -0.25)]);
+}
+
+/// The service was killed before the change, or the desktop refused it: that is still ours.
+#[test]
+fn the_speed_before_the_last_one_is_ours_too() {
+    let mut t = Test::in_use();
+    t.core.desktop_speed(Some(FIRST), Some(-0.25));
+    for speed in [5, 6] {
+        t.core.set_desktop_speed(FIRST, speed).unwrap();
+        t.orders();
+        t.core.desktop_speed(Some(FIRST), Some(0.5));
+    }
+    t.core.give_back(FIRST).unwrap();
+    let back = Order::DesktopSpeedBack(Some(FIRST), -0.25);
+    assert!(t.orders().contains(&back));
+}
+
+/// The page shows only steps. Ctrl+Z sends the one that it showed.
+#[test]
+fn going_back_to_the_step_of_before_is_exact() {
+    let mut t = Test::in_use();
+    let before = -0.264_705_88;
+    t.core.desktop_speed(Some(FIRST), Some(before));
+    let shown = t.mouse().speed.desktop.unwrap();
+    t.core.set_desktop_speed(FIRST, 5).unwrap();
+    t.core.set_desktop_speed(FIRST, shown).unwrap();
+    let orders = [
+        Order::DesktopSpeed(Some(FIRST), 0.5),
+        Order::DesktopSpeedBack(Some(FIRST), before),
+    ];
+    assert_eq!(t.orders(), orders);
 }
 
 /// It is not connected while the person gives all mice back.
 #[test]
 fn a_mouse_that_is_away_gets_its_speed_back_when_it_comes() {
     let mut t = Test::in_use();
-    t.core.desktop_speed(FIRST, Some(0.25));
+    t.core.desktop_speed(Some(FIRST), Some(0.25));
     t.core.set_desktop_speed(FIRST, 4).unwrap();
     t.core.seen(vec![]);
     t.core.give_back_all().unwrap();
     let mut t = Test::on(t.dir);
     t.core.seen(vec![seen("1")]);
     t.orders();
-    t.core.desktop_speed(FIRST, Some(0.4));
-    assert_eq!(t.orders(), [Order::DesktopSpeed(FIRST, 0.25)]);
+    t.core.desktop_speed(Some(FIRST), Some(0.4));
+    assert_eq!(t.orders(), [Order::DesktopSpeedBack(Some(FIRST), 0.25)]);
 }
 
 /// Without the file the mouse is no longer ours, just as after "Reset this mouse".
 #[test]
 fn whoever_deletes_the_settings_gets_the_speed_back_too() {
     let mut t = Test::in_use();
-    t.core.desktop_speed(FIRST, Some(0.25));
+    t.core.desktop_speed(Some(FIRST), Some(0.25));
     t.core.set_desktop_speed(FIRST, 4).unwrap();
     t.orders();
     fs::remove_file(t.file()).unwrap();
     t.core.fix(Fix::LookAgain).unwrap();
-    assert!(t.orders().contains(&Order::DesktopSpeed(FIRST, 0.25)));
+    assert!(
+        t.orders()
+            .contains(&Order::DesktopSpeedBack(Some(FIRST), 0.25))
+    );
 }
 
 /// KWin says what the speed is now, also when it has refused to change it.
 #[test]
 fn a_speed_that_the_desktop_does_not_take_back_stays_noted() {
     let mut t = Test::in_use();
-    t.core.desktop_speed(FIRST, Some(0.25));
+    t.core.desktop_speed(Some(FIRST), Some(0.25));
     t.core.set_desktop_speed(FIRST, 4).unwrap();
     t.core.give_back(FIRST).unwrap();
     t.orders();
-    t.core.desktop_speed(FIRST, Some(0.4));
+    t.core.desktop_speed(Some(FIRST), Some(0.4));
     // No second try by itself, which could go on for ever.
     assert_eq!(t.orders(), []);
     let mouse = t.mouse();
@@ -884,8 +1084,11 @@ fn a_speed_that_the_desktop_does_not_take_back_stays_noted() {
     // Nobody is told that all is as it was, and one click tries again.
     assert_eq!(mouse.troubles[0].fix, Some(Fix::LookAgain));
     t.core.fix(Fix::LookAgain).unwrap();
-    assert!(t.orders().contains(&Order::DesktopSpeed(FIRST, 0.25)));
-    t.core.desktop_speed(FIRST, Some(0.25));
+    assert!(
+        t.orders()
+            .contains(&Order::DesktopSpeedBack(Some(FIRST), 0.25))
+    );
+    t.core.desktop_speed(Some(FIRST), Some(0.25));
     assert_eq!(t.mouse().speed.desktop_before, None);
     assert_eq!(t.mouse().troubles, []);
 }
@@ -894,17 +1097,20 @@ fn a_speed_that_the_desktop_does_not_take_back_stays_noted() {
 #[test]
 fn whoever_puts_newer_settings_away_gets_the_speed_back() {
     let mut t = Test::in_use();
-    t.core.desktop_speed(FIRST, Some(0.25));
+    t.core.desktop_speed(Some(FIRST), Some(0.25));
     t.core.set_desktop_speed(FIRST, 4).unwrap();
     fs::write(t.file(), "version = 3").unwrap();
     let mut t = Test::on(t.dir);
     t.core.seen(vec![seen("1")]);
-    t.core.desktop_speed(FIRST, Some(0.4));
+    t.core.desktop_speed(Some(FIRST), Some(0.4));
     t.orders();
     fs::remove_file(t.file()).unwrap();
     t.core.fix(Fix::LookAgain).unwrap();
-    assert!(t.orders().contains(&Order::DesktopSpeed(FIRST, 0.25)));
-    t.core.desktop_speed(FIRST, Some(0.25));
+    assert!(
+        t.orders()
+            .contains(&Order::DesktopSpeedBack(Some(FIRST), 0.25))
+    );
+    t.core.desktop_speed(Some(FIRST), Some(0.25));
     assert_eq!(t.mouse().speed.desktop_before, None);
 }
 
@@ -1013,7 +1219,7 @@ fn a_switch_that_the_system_does_not_keep() {
 fn a_speed_that_cannot_be_noted_is_not_changed() {
     let mut t = Test::in_use();
     fs::write(t.dir.0.join("state/speeds"), "in the way").unwrap();
-    t.core.desktop_speed(FIRST, Some(0.0));
+    t.core.desktop_speed(Some(FIRST), Some(0.0));
     let failed = t.core.set_desktop_speed(FIRST, 4);
     assert!(matches!(failed, Err(Error::Failed(_))), "{failed:?}");
     assert_eq!(t.mouse().speed.desktop, Some(0));
@@ -1024,13 +1230,13 @@ fn a_speed_that_cannot_be_noted_is_not_changed() {
 #[test]
 fn settings_that_cannot_be_read_change_no_speed() {
     let mut t = Test::in_use();
-    t.core.desktop_speed(FIRST, Some(0.0));
+    t.core.desktop_speed(Some(FIRST), Some(0.0));
     t.core.set_desktop_speed(FIRST, 4).unwrap();
     fs::write(t.file(), "version = 3").unwrap();
     let mut t = Test::on(t.dir);
     t.core.seen(vec![seen("1")]);
     t.orders();
-    t.core.desktop_speed(FIRST, Some(0.4));
+    t.core.desktop_speed(Some(FIRST), Some(0.4));
     assert_eq!(t.orders(), []);
     assert_eq!(t.mouse().speed.desktop_before, Some(0));
 }
@@ -1091,7 +1297,7 @@ fn other_programs_that_change_mice() {
 fn a_mouse_is_handed_back_whatever_fails_beside_it() {
     for all in [false, true] {
         let mut t = Test::in_use();
-        t.core.desktop_speed(FIRST, Some(0.25));
+        t.core.desktop_speed(Some(FIRST), Some(0.25));
         t.core.set_desktop_speed(FIRST, 5).unwrap();
         t.orders();
         let speeds = t.dir.0.join("state/speeds");
@@ -1103,7 +1309,7 @@ fn a_mouse_is_handed_back_whatever_fails_beside_it() {
         };
         allow(0o700);
         let wanted = [
-            Order::DesktopSpeed(FIRST, 0.25),
+            Order::DesktopSpeedBack(Some(FIRST), 0.25),
             Order::Send(FIRST, Command::Config(None)),
         ];
         assert_eq!((t.orders(), t.mouse().configured), (wanted.into(), false));
@@ -1249,67 +1455,234 @@ fn the_speed_before_is_noted_before_it_is_changed_and_until_it_is_back() {
     let note = |t: &Test, model: &str| {
         fs::read_to_string(t.dir.0.join("state/speeds").join(model)).unwrap_or_default()
     };
+    let first_line = |t: &Test| {
+        note(t, MODEL)
+            .split_inclusive('\n')
+            .next()
+            .unwrap()
+            .to_owned()
+    };
     // For two mice of one model the first change counts.
     t.core.seen(vec![seen("1"), seen("2")]);
     let other = MouseKey(2);
-    t.core.desktop_speed(FIRST, Some(0.25));
-    t.core.desktop_speed(other, Some(0.7));
+    t.core.desktop_speed(Some(FIRST), Some(0.25));
+    t.core.desktop_speed(Some(other), Some(0.7));
     t.orders();
     let speed = Order::DesktopSpeed;
     assert_eq!(note(&t, MODEL), "");
     for (key, wanted) in [(FIRST, 4), (other, 5), (FIRST, 6)] {
         t.core.set_desktop_speed(key, wanted).unwrap();
         // The orders are carried out only after this.
-        assert_eq!(note(&t, MODEL), "0.25\n");
-        assert_eq!(t.orders(), [speed(key, f64::from(wanted) / 10.0)]);
+        assert_eq!(first_line(&t), "0.25\n");
+        assert_eq!(t.orders(), [speed(Some(key), f64::from(wanted) / 10.0)]);
     }
 
     // It is owed before the desktop is asked, and both mice get it.
     t.core.give_back(FIRST).unwrap();
-    assert_eq!(note(&t, MODEL), "0.25\nput it back");
+    assert_eq!(note(&t, MODEL), "0.25\nput it back\n0.4 0.6");
     let config = |key| Order::Send(key, Command::Config(None));
-    let both = [speed(FIRST, 0.25), speed(other, 0.25)];
+    let both = [FIRST, other].map(|key| Order::DesktopSpeedBack(Some(key), 0.25));
     assert_eq!(
         t.orders(),
         [both.as_slice(), &[config(FIRST), config(other)]].concat()
     );
     assert_eq!(t.mouse().speed.desktop, Some(3));
     // The desktop has something else, so it is still owed. Asked once more, the desktop gets it again.
-    t.core.desktop_speed(FIRST, Some(0.6));
-    assert_eq!(note(&t, MODEL), "0.25\nput it back");
+    t.core.desktop_speed(Some(FIRST), Some(0.6));
+    assert_eq!(note(&t, MODEL), "0.25\nput it back\n0.4 0.6");
     t.core.fix(Fix::LookAgain).unwrap();
     let again: Vec<_> = { t.orders().into_iter() }
-        .filter(|o| matches!(o, Order::DesktopSpeed(..)))
+        .filter(|o| matches!(o, Order::DesktopSpeedBack(..)))
         .collect();
     assert_eq!(again, both);
 
     // Changed before that: what was owed is still what the person had, and is not owed any more.
     t.core.set_desktop_speed(FIRST, -3).unwrap();
-    assert_eq!(note(&t, MODEL), "0.25\n");
+    assert_eq!(note(&t, MODEL), "0.25\n\n-0.3");
     t.orders();
-    t.core.desktop_speed(FIRST, Some(0.25));
-    assert_eq!(note(&t, MODEL), "0.25\n", "nobody has given it back");
+    t.core.desktop_speed(Some(FIRST), Some(0.25));
+    assert_eq!(first_line(&t), "0.25\n", "nobody has given it back");
     t.core.give_back(FIRST).unwrap();
-    t.core.desktop_speed(FIRST, Some(0.25));
+    t.orders();
+    t.core.desktop_speed(Some(FIRST), Some(0.25));
     assert_eq!(note(&t, MODEL), "", "it has it");
     assert_eq!(t.mouse().speed.desktop_before, None);
+}
+
+/// As on GNOME. The first one has a DPI, the two others are of different models without one.
+#[test]
+fn one_speed_for_all_mice() {
+    let (mut t, dir) = (Test::new(), "state/speeds-gnome/all-mice");
+    let note = |t: &Test| fs::read_to_string(t.dir.0.join(dir)).unwrap_or_default();
+    let plain = |place: &str, product| {
+        let mut seen = Simulated::any_brand().seen(place);
+        seen.mouse.id.product = product;
+        seen.mouse.capabilities.buttons = Some(Buttons {
+            path: Path::Generic,
+            remappable: vec![ButtonId::Linux(BTN_SIDE)],
+        });
+        seen
+    };
+    let mut with_dpi = plain("1", 0x0100);
+    with_dpi.mouse.capabilities.dpi = Some(Setting {
+        values: vec![],
+        lifetime: Lifetime::Temporary,
+    });
+    let mice = [with_dpi, plain("2", 0x0101), plain("3", 0x0102)];
+    t.core.seen(mice.to_vec());
+    let [second, third] = [MouseKey(2), MouseKey(3)];
+    let hears = |t: &mut Test, speed| t.core.desktop_speed(None, Some(speed));
+    let speeds = |t: &Test| -> Vec<_> {
+        let mice = t.core.state().mice.into_iter();
+        mice.map(|m| (m.speed.desktop, m.speed.desktop_before))
+            .collect()
+    };
+    let is_changed = |t: &Test| t.core.state().changed_speed;
+    t.core.speed_is_kept_by(SpeedKeeper::Gnome);
+    hears(&mut t, 0.25);
+    t.orders();
+    let own = [(None, None), (Some(3), None), (Some(3), None)];
+    assert_eq!(speeds(&t), own);
+    assert_eq!(is_changed(&t), ChangedSpeed::None);
+    assert!(t.core.set_desktop_speed(FIRST, 4).is_err());
+
+    // The page of the other one shows it too, and what was there before is that of both.
+    t.core.set_desktop_speed(second, 4).unwrap();
+    let now = |speed| [(None, None), (Some(speed), Some(3)), (Some(speed), Some(3))];
+    assert_eq!(speeds(&t), now(4));
+    t.core.set_desktop_speed(third, 6).unwrap();
+    assert_eq!(speeds(&t), now(6));
+    assert_eq!(is_changed(&t), ChangedSpeed::OfAll);
+    assert_eq!(note(&t), "0.25\n\n0.4 0.6");
+    let speed = |speed| Order::DesktopSpeed(None, speed);
+    assert_eq!(t.orders(), [speed(0.4), speed(0.6)]);
+    hears(&mut t, 0.6);
+
+    // Not with a mouse whose page does not have it.
+    let back = Order::DesktopSpeedBack(None, 0.25);
+    t.core.give_back(FIRST).unwrap();
+    assert!(!t.orders().contains(&back));
+    t.core.give_back(second).unwrap();
+    assert_eq!(note(&t), "0.25\nput it back\n0.4 0.6");
+    assert!(t.orders().contains(&back));
+    hears(&mut t, 0.25);
+    assert_eq!(note(&t), "");
+    assert_eq!(speeds(&t), own);
+
+    // KDE knows nothing of all that.
+    t.core.set_desktop_speed(second, 4).unwrap();
+    t.core.speed_is_kept_by(SpeedKeeper::Kde);
+    assert_eq!(speeds(&t), [(None, None); 3]);
+    assert_eq!(is_changed(&t), ChangedSpeed::OfSome);
+    t.core.speed_is_kept_by(SpeedKeeper::Gnome);
+    hears(&mut t, 0.4);
+    assert_eq!(speeds(&t), now(4));
+}
+
+/// It would stay for every other mouse, and nobody could take it back.
+#[test]
+fn the_speed_of_all_mice_goes_back_without_a_mouse() {
+    let back = Order::DesktopSpeedBack(None, 0.25);
+    let changed = || {
+        let mut t = Test::new();
+        let mut plain = seen("1");
+        plain.mouse.capabilities.buttons = Some(Buttons {
+            path: Path::Generic,
+            remappable: vec![ButtonId::Linux(BTN_SIDE)],
+        });
+        t.core.seen(vec![plain]);
+        t.core.speed_is_kept_by(SpeedKeeper::Gnome);
+        t.core.desktop_speed(None, Some(0.25));
+        t.core.set_desktop_speed(FIRST, 4).unwrap();
+        t.orders();
+        t.core.desktop_speed(None, Some(0.4));
+        t.core.seen(vec![]);
+        t.orders();
+        t
+    };
+    let mut t = changed();
+    assert_eq!(t.core.state().changed_speed, ChangedSpeed::OfAll);
+    t.core.give_back_all().unwrap();
+    assert_eq!(t.orders(), std::slice::from_ref(&back));
+    // It was refused. That is on no page of a mouse.
+    t.core.desktop_speed(None, Some(0.4));
+    assert_eq!(t.orders(), []);
+    let state = t.core.state();
+    assert_eq!(state.changed_speed, ChangedSpeed::OfAll);
+    assert_eq!(state.troubles[0].fix, Some(Fix::LookAgain));
+    t.core.fix(Fix::LookAgain).unwrap();
+    assert!(t.orders().contains(&back));
+    t.core.desktop_speed(None, Some(0.25));
+    let state = t.core.state();
+    assert_eq!(state.changed_speed, ChangedSpeed::None);
+    assert_eq!(state.troubles, []);
+
+    // The desktop was not there, and comes to another service.
+    let mut t = changed();
+    t.core.no_desktop_speed(Some("It has gone.".into()));
+    t.core.give_back_all().unwrap();
+    assert_eq!(t.orders(), []);
+    let mut t = Test::on(t.dir);
+    t.core.speed_is_kept_by(SpeedKeeper::Gnome);
+    t.core.desktop_speed(None, Some(0.4));
+    assert_eq!(t.orders(), [back]);
 }
 
 /// Also of one that is not there.
 #[test]
 fn giving_all_back_owes_the_speed_of_every_mouse() {
     let mut t = Test::in_use();
-    t.core.desktop_speed(FIRST, Some(0.25));
+    t.core.desktop_speed(Some(FIRST), Some(0.25));
     t.core.set_desktop_speed(FIRST, 4).unwrap();
     let speeds = t.dir.0.join("state/speeds");
     fs::write(speeds.join("usb-1111-2222"), "-0.5\n").unwrap();
+    let mut t = Test::on(t.dir);
+    t.core.seen(vec![seen("1")]);
+    t.core.desktop_speed(Some(FIRST), Some(0.4));
+    assert_eq!(t.core.state().changed_speed, ChangedSpeed::OfSome);
     t.orders();
     t.core.give_back_all().unwrap();
     let note = |model: &str| fs::read_to_string(speeds.join(model)).unwrap();
     assert_eq!(note("usb-1111-2222"), "-0.5\nput it back");
-    assert_eq!(note(MODEL), "0.25\nput it back");
+    assert_eq!(note(MODEL), "0.25\nput it back\n0.4");
     let config = Order::Send(FIRST, Command::Config(None));
-    assert_eq!(t.orders(), [Order::DesktopSpeed(FIRST, 0.25), config]);
+    assert_eq!(
+        t.orders(),
+        [Order::DesktopSpeedBack(Some(FIRST), 0.25), config]
+    );
+    t.core.desktop_speed(Some(FIRST), Some(0.25));
+    assert_eq!(t.core.state().changed_speed, ChangedSpeed::None);
+}
+
+/// Whoever uses two of them has a speed in each, and "Reset all mice" is for all.
+#[test]
+fn each_desktop_has_a_folder_of_its_own() {
+    let folders = ["speeds", "speeds-gnome", "speeds-cinnamon", "speeds-mate"];
+    let mut plain = seen("1");
+    plain.mouse.capabilities.buttons = Some(Buttons {
+        path: Path::Generic,
+        remappable: vec![],
+    });
+    let mut t = Test::new();
+    t.core.seen(vec![plain]);
+    for (keeper, folder) in SpeedKeeper::ALL.into_iter().zip(folders) {
+        t.core.speed_is_kept_by(keeper);
+        let whose = (!keeper.is_for_all()).then_some(FIRST);
+        t.core.desktop_speed(whose, Some(0.25));
+        assert_eq!(t.mouse().speed.desktop_before, None, "{keeper:?}");
+        t.core.set_desktop_speed(FIRST, 4).unwrap();
+        assert!(t.dir.0.join("state").join(folder).exists());
+    }
+    t.core.no_desktop_speed(Some("It has gone.".into()));
+    t.core.give_back_all().unwrap();
+    for folder in folders {
+        let mut notes = fs::read_dir(t.dir.0.join("state").join(folder)).unwrap();
+        let note = fs::read_to_string(notes.next().unwrap().unwrap().path()).unwrap();
+        assert!(
+            notes.next().is_none() && note.contains("put it back"),
+            "{folder}: {note}"
+        );
+    }
 }
 
 /// What could not be noted is not known either: the second click must not go through without a note.
@@ -1318,7 +1691,7 @@ fn a_speed_that_cannot_be_noted_is_not_changed_by_a_second_click() {
     let mut t = Test::in_use();
     let speeds = t.dir.0.join("state/speeds");
     fs::write(&speeds, "in the way").unwrap();
-    t.core.desktop_speed(FIRST, Some(0.0));
+    t.core.desktop_speed(Some(FIRST), Some(0.0));
     for _ in 0..2 {
         assert!(t.core.set_desktop_speed(FIRST, 4).is_err());
         assert_eq!(t.mouse().speed.desktop_before, None);
@@ -1326,6 +1699,6 @@ fn a_speed_that_cannot_be_noted_is_not_changed_by_a_second_click() {
     assert_eq!(t.orders(), []);
     fs::remove_file(&speeds).unwrap();
     t.core.set_desktop_speed(FIRST, 4).unwrap();
-    assert_eq!(fs::read_to_string(speeds.join(MODEL)).unwrap(), "0\n");
-    assert_eq!(t.orders(), [Order::DesktopSpeed(FIRST, 0.4)]);
+    assert_eq!(fs::read_to_string(speeds.join(MODEL)).unwrap(), "0\n\n0.4");
+    assert_eq!(t.orders(), [Order::DesktopSpeed(Some(FIRST), 0.4)]);
 }

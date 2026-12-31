@@ -89,7 +89,7 @@ struct Laptop {
     service: Option<Running>,
 }
 
-const DESKTOPS: [&str; 3] = ["KDE", "GNOME", "Cinnamon"];
+const DESKTOPS: [&str; 4] = ["KDE", "GNOME", "Cinnamon", "MATE"];
 
 impl Laptop {
     /// The person has chosen a speed that is between two of our steps.
@@ -119,11 +119,15 @@ impl Laptop {
                 Desk::Kde(kwin)
             }
             _ => {
-                let gnome = match desktop {
-                    "GNOME" => Gnome::start(&bus),
-                    _ => Gnome::cinnamon(&bus),
+                let (gnome, speed) = match desktop {
+                    "GNOME" => (Gnome::start(&bus), ("speed", "0.25")),
+                    "MATE" => (Gnome::mate(&bus), ("motion-acceleration", "6.625")),
+                    _ => (Gnome::cinnamon(&bus), ("speed", "0.25")),
                 };
-                gnome.write("speed", "0.25");
+                gnome.write(speed.0, speed.1);
+                // Off on MATE as it is delivered, and on elsewhere.
+                gnome.write("tap-to-click", "true");
+                gnome.write("disable-while-typing", "true");
                 Desk::Gnome(gnome)
             }
         };
@@ -188,6 +192,19 @@ impl Laptop {
                     is_on: now.is_on,
                 }
             }
+            Desk::Gnome(gnome) if self.desktop == "MATE" => {
+                let number: f64 = gnome.read("motion-acceleration").parse().unwrap();
+                Has {
+                    // Of ours, which has three places at most.
+                    speed: (((number - 1.0) / 4.5 - 1.0) * 1000.0).round() / 1000.0,
+                    natural_scroll: gnome.read("natural-scroll") == "true",
+                    scroll_speed: None,
+                    tap_to_click: gnome.read("tap-to-click") == "true",
+                    ignore_while_typing: gnome.read("disable-while-typing") == "true",
+                    two_finger_right_click: gnome.read("two-finger-click") == "3",
+                    is_on: gnome.are_touchpads_on(),
+                }
+            }
             Desk::Gnome(gnome) => Has {
                 speed: gnome.read("speed").parse().unwrap(),
                 natural_scroll: gnome.read("natural-scroll") == "true",
@@ -219,19 +236,22 @@ impl Laptop {
         }
     }
 
-    /// In the desktop, or with a key of the laptop. GNOME and Cinnamon tell that something has
-    /// changed, and KDE does not.
+    /// In the desktop, or with a key of the laptop. All but KDE tell that something has changed.
     fn person(&self, speed: f64, is_on: bool) {
         match &self.desk {
             Desk::Kde(kwin) => drop(kwin.touchpad(PAD, |t| (t.speed, t.is_on) = (speed, is_on))),
             Desk::Gnome(gnome) => {
-                let schema = match self.desktop {
-                    "GNOME" => "gnome",
-                    _ => "cinnamon",
+                let (schema, key, number, switch) = match self.desktop {
+                    "GNOME" => ("gnome", "speed", speed, "send-events"),
+                    "MATE" => {
+                        let number = (speed + 1.0) * 4.5 + 1.0;
+                        ("mate", "motion-acceleration", number, "touchpad-enabled")
+                    }
+                    _ => ("cinnamon", "speed", speed, "send-events"),
                 };
-                let mode = if is_on { "'enabled'" } else { "'disabled'" };
-                for (key, value) in [("speed", &*format!("{speed:?}")), ("send-events", mode)] {
-                    gnome.write(key, value);
+                gnome.write(key, &format!("{number:?}"));
+                gnome.switch_touchpads(is_on);
+                for key in [key, switch] {
                     gnome.tells(&format!("/org/{schema}/desktop/peripherals/touchpad/{key}"));
                 }
             }
@@ -334,7 +354,9 @@ fn like_on_a_mac() {
             Desk::Gnome(gnome) => {
                 gnome.write("natural-scroll", "false");
                 // As GNOME has it before anybody chooses: whatever it thinks best.
-                gnome.write("click-method", "'default'");
+                if desktop != "MATE" {
+                    gnome.write("click-method", "'default'");
+                }
                 gnome.write("tap-to-click", "false");
                 gnome.write("disable-while-typing", "false");
             }
@@ -367,7 +389,9 @@ fn like_on_a_mac() {
             assert!(!window.app.view().can_undo());
         }
         // Exactly as it was, and not only another way of being off.
-        if let Desk::Gnome(gnome) = &laptop.desk {
+        if let Desk::Gnome(gnome) = &laptop.desk
+            && desktop != "MATE"
+        {
             assert_eq!(gnome.read("click-method"), "'default'");
         }
         eventually("nothing is owed", || !laptop.notes().exists());
@@ -383,6 +407,58 @@ fn every_setting_and_back_beside_a_mouse() {
 #[test]
 fn every_setting_and_back_without_a_mouse() {
     every_setting_and_back(false);
+}
+
+/// The person has chosen a button for three fingers in MATE's page, and with it there is no switch for
+/// two any more. What the window remembers of it does not spoil the rest.
+#[test]
+fn like_on_a_mac_with_one_switch_less() {
+    let laptop = Laptop::start("MATE", true);
+    let Desk::Gnome(mate) = &laptop.desk else {
+        unreachable!()
+    };
+    let window = laptop.window();
+    let page = window.page();
+    window.app.set_keyboard(false);
+    window.app.set_keyboard(true);
+    let own = laptop.has();
+    page.invoke_switch_mac_style();
+    let is_so = Has {
+        natural_scroll: true,
+        tap_to_click: true,
+        ignore_while_typing: true,
+        two_finger_right_click: true,
+        ..own
+    };
+    laptop.gets(is_so);
+    let choose = |button: &str| {
+        mate.write("three-finger-click", button);
+        mate.tells("/org/mate/desktop/peripherals/touchpad/three-finger-click");
+        let rows = if button == "0" { 4 } else { 3 };
+        window.shows("its switches", |p| p.get_switches().row_count() == rows);
+    };
+    choose("2");
+    assert!(page.get_mac_style());
+    let others = Has {
+        two_finger_right_click: true,
+        ..own
+    };
+    page.invoke_switch_mac_style();
+    window.did("Mac-style touchpad off");
+    laptop.gets(others);
+    page.invoke_undo();
+    window.did("Undone");
+    laptop.gets(is_so);
+    page.invoke_reset_touchpad();
+    window.did("Original touchpad settings restored");
+    laptop.gets(others);
+    // It is there again, and so is what it was.
+    choose("0");
+    page.invoke_reset_touchpad();
+    window.did("Original touchpad settings restored");
+    laptop.gets(own);
+    eventually("nothing is owed", || !laptop.notes().exists());
+    window.close();
 }
 
 /// Five clicks before the desktop has answered the first.
@@ -531,9 +607,10 @@ fn kwin_without_the_touchpad_for_a_while() {
 #[test]
 fn the_page_of_the_desktop_opens() {
     for (desktop, program, page) in [
-        ("KDE", "systemsettings", "kcm_touchpad"),
-        ("GNOME", "gnome-control-center", "mouse"),
-        ("Cinnamon", "cinnamon-settings", "mouse"),
+        ("KDE", "systemsettings", &["kcm_touchpad"][..]),
+        ("GNOME", "gnome-control-center", &["mouse"]),
+        ("Cinnamon", "cinnamon-settings", &["mouse"]),
+        ("MATE", "mate-mouse-properties", &[]),
     ] {
         let laptop = Laptop::start(desktop, false);
         let window = laptop.window();
@@ -547,7 +624,11 @@ fn the_page_of_the_desktop_opens() {
         window.shows("nothing more", |p| p.get_said().is_empty());
         let file = bin.join(program).display().to_string();
         let started = || laptop.systemd.asked.lock().unwrap().started.clone();
-        assert_eq!(started(), [[file, page.into()]]);
+        let told = page.iter().map(|word| word.to_string());
+        assert_eq!(
+            started(),
+            [[file].into_iter().chain(told).collect::<Vec<_>>()]
+        );
         window.close();
     }
 }

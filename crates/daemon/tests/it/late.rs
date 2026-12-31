@@ -3,10 +3,11 @@
 use crate::common::Dir;
 use crate::shell::until;
 use ratonera_daemon::core::Core;
-use ratonera_daemon::desktop::kwin::{Ask, Pointers, Speed};
+use ratonera_daemon::desktop::kwin::Pointers;
 use ratonera_daemon::desktop::session::{self, Session};
 use ratonera_daemon::desktop::tray::Tray;
 use ratonera_daemon::host::Shared;
+use ratonera_daemon::orders::speed::{Ask, Speed};
 use ratonera_daemon::store::Store;
 use ratonera_fakes::PrivateBus;
 use ratonera_fakes::desktop::{KWin, Kind, Logind, Panel, Pointer, Program};

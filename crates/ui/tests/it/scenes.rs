@@ -81,6 +81,15 @@ fn any() -> FakeHost {
     with_mouse(demo::unknown("USB Gaming Mouse", 5))
 }
 
+/// As on GNOME, and somebody has already changed it.
+fn one_speed() -> FakeHost {
+    let host = any();
+    host.edit(FIRST, |m| m.speed.is_for_all = true);
+    let person = host.connect(Box::new(|_| {}));
+    person.set_desktop_speed(FIRST, 3).unwrap();
+    host
+}
+
 fn many_buttons() -> FakeHost {
     with_mouse(demo::unknown("USB Gaming Mouse", 16))
 }
@@ -269,7 +278,7 @@ fn several() -> FakeHost {
     host
 }
 
-pub const ALL: [Scene; 133] = [
+pub const ALL: [Scene; 137] = [
     // What is beside the page
     scene("first-time", first_time, |_| {}),
     scene("profiles", laptop, three_profiles),
@@ -450,6 +459,13 @@ pub const ALL: [Scene; 133] = [
     scene("settings-reset-all", g502, |desk| {
         at_mouse(desk);
         assign(desk, FORWARD, "Copy");
+        desk.page().invoke_show_settings();
+        desk.page().invoke_ask(Question::ResetAllMice, 0);
+    }),
+    // The mouse that it was changed with is gone.
+    scene("settings-reset-speed-of-all", one_speed, |desk| {
+        desk.service.host.unplug(FIRST);
+        desk.settle();
         desk.page().invoke_show_settings();
         desk.page().invoke_ask(Question::ResetAllMice, 0);
     }),
@@ -656,6 +672,16 @@ pub const ALL: [Scene; 133] = [
     scene("no-drawing-16", many_buttons, |desk| {
         at_mouse(desk);
         assign(desk, FORWARD, "Copy");
+    }),
+    scene("one-speed", one_speed, at_mouse),
+    scene("one-speed-reset", one_speed, |desk| {
+        at_mouse(desk);
+        desk.page().invoke_ask(Question::ResetMouse, 0);
+    }),
+    scene("one-speed-reset-in-all-profiles", one_speed, |desk| {
+        played(desk);
+        at_mouse(desk);
+        desk.page().invoke_ask(Question::ResetMouse, 0);
     }),
     scene("not-everything", little, at_mouse),
     // As long as people make them, in other alphabets.

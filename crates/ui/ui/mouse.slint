@@ -113,7 +113,9 @@ export component MouseDrawing inherits Rectangle {
         : Page.when-second != "" ? held.preferred-height + root.under + 8px : root.low ? 42px : 54px;
     property <length> under: root.low ? 2px : 14px;
     // With one there are no others to speak of.
-    property <string> reach: Page.profiles.length > 1 ? "In all profiles" : "";
+    property <string> profiles: Page.profiles.length > 1 ? "In all profiles" : "";
+    property <string> reach: !Page.resets-speed-of-all ? root.profiles
+        : (root.profiles != "" ? root.profiles + ", and " : "And ") + "the pointer speed of all mice";
     // Where the drawing scrolls, what is under it stays in sight.
     property <bool> scrolls: root.height - root.foot < Page.least-height;
     // The button under the pointer, on the drawing or on its label.

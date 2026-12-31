@@ -3519,6 +3519,7 @@ dependencies = [
  "ratonera-sim",
  "rustix 1.1.7",
  "serde",
+ "serde_json",
  "tokio",
  "toml",
  "zbus",

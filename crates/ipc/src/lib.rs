@@ -156,6 +156,8 @@
 //!   longer in `before`.
 //! - **What the person changes elsewhere is theirs:** it stays, and what was before is forgotten.
 //!   If it is found while one of our changes is made, it becomes what was before that change.
+//! - A host on a desktop with one pointer speed for all mice runs
+//!   [`one_speed_contract_tests!`](crate::one_speed_contract_tests) too.
 //! - A host that can have touchpads runs [`touchpad_contract_tests!`](crate::touchpad_contract_tests)
 //!   too, once for each kind of desktop.
 //!

@@ -104,7 +104,7 @@ impl Program {
 }
 
 /// It hangs for a while.
-async fn while_it(hangs: impl Fn() -> bool) {
+pub(crate) async fn while_it(hangs: impl Fn() -> bool) {
     while hangs() {
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
@@ -660,10 +660,17 @@ pub fn assert_none_switches_off(writes: &[String]) {
         "tap-to-click",
         "disable-while-typing",
         "click-method",
+        "motion-acceleration",
+        "two-finger-click",
     ];
     for write in writes {
         let name = write.split(' ').next().unwrap();
-        let is_on = ["enabled true", "send-events 'enabled'"].contains(&write.as_str());
+        let is_on = [
+            "enabled true",
+            "send-events 'enabled'",
+            "touchpad-enabled true",
+        ]
+        .contains(&write.as_str());
         assert!(is_on || harmless.contains(&name), "{write}");
     }
 }

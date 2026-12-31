@@ -7,6 +7,7 @@ mod settings_file;
 
 pub use settings_file::{Saved, Unusable};
 
+use crate::orders::speed::SpeedKeeper;
 use crate::orders::touchpad::{Id, Keeper, Setting, Value};
 use crate::own_files;
 use files::{Files, file_of, read, remove};
@@ -28,8 +29,8 @@ pub struct Store {
     devices: PathBuf,
     /// Mice with keys that the person has agreed to use, an empty file for each.
     with_keys: PathBuf,
-    /// The speed of the pointer before we changed it first, a file for each model.
-    speeds: PathBuf,
+    /// See `speeds`.
+    state: PathBuf,
     /// The person's own device file that a mouse had last, a copy for each `file_before`.
     files_before: PathBuf,
     /// One file with all `Note`s.
@@ -49,11 +50,15 @@ pub struct Store {
 }
 
 /// What the desktop had for a mouse before we changed it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SpeedBefore {
     pub speed: f64,
     /// The mouse was given back, and the desktop has not confirmed this speed yet.
     pub is_owed: bool,
+    /// What we have set since: the last one, and those that the desktop may still have instead. Empty in
+    /// a note of version 0.6.0. That one changes speeds without adding them to a note that is there, so
+    /// afterwards they count as the person's own.
+    pub ours: Vec<f64>,
 }
 
 /// What a setting of a touchpad was before we changed it first.
@@ -138,7 +143,7 @@ impl Store {
             paused: None,
             devices: config.join(own_files::FOLDER),
             with_keys: config.join("with-keys"),
-            speeds: state.join("speeds"),
+            state: state.into(),
             files_before: state.join("device-files"),
             touchpads: state.join("touchpads.toml"),
             hold_key: state.join("hold-key.toml"),
@@ -372,63 +377,94 @@ impl Store {
         };
     }
 
+    /// Of every mouse, connected or not, on every desktop.
+    pub fn speeds_before(&self) -> BTreeMap<(SpeedKeeper, String), SpeedBefore> {
+        let mut all = BTreeMap::new();
+        for keeper in SpeedKeeper::ALL {
+            let files = fs::read_dir(self.speeds(keeper));
+            for id in { files.into_iter().flatten().flatten() }
+                .filter_map(|file| file.file_name().into_string().ok())
+            {
+                if let Some(before) = self.speed_before(keeper, &id) {
+                    all.insert((keeper, id), before);
+                }
+            }
+        }
+        all
+    }
+
     /// `None`: we have not changed it.
-    pub fn speed_before(&self, id: &str) -> Option<SpeedBefore> {
-        let text = own_files::text(&file_of(&self.speeds, id).ok()?).ok()?;
+    fn speed_before(&self, keeper: SpeedKeeper, id: &str) -> Option<SpeedBefore> {
+        let text = own_files::text(&file_of(&self.speeds(keeper), id).ok()?).ok()?;
         let mut lines = text.lines();
         let speed = lines.next()?.trim().parse().ok();
         Some(SpeedBefore {
             speed: speed.filter(|s: &f64| s.is_finite())?,
             is_owed: lines.next() == Some(OWED),
+            ours: { lines.next().unwrap_or_default().split(' ') }
+                .filter_map(|speed| speed.parse().ok())
+                .collect(),
         })
     }
 
     /// Before the first change, because afterwards nobody knows it any more.
-    pub fn remember_speed(&self, id: &str, before: SpeedBefore) -> Result<(), Error> {
+    pub fn remember_speed(
+        &self,
+        keeper: SpeedKeeper,
+        id: &str,
+        before: &SpeedBefore,
+    ) -> Result<(), Error> {
         let failed = |e| {
             Error::Failed(format!(
                 "The speed was not changed, because the one of now could not be noted: {e}."
             ))
         };
-        self.note_speed(id, before).map_err(failed)
+        self.note_speed(keeper, id, before).map_err(failed)
     }
 
     /// The mouse was given back.
-    pub fn owe_speed(&self, id: &str, speed: f64) -> Result<(), Error> {
-        let is_owed = true;
-        self.note_speed(id, SpeedBefore { speed, is_owed })
-            .map_err(|e| {
-                Error::Failed(format!(
-                    "It could not be noted that the pointer gets its old speed back: {e}. See \
-                     whether it has it."
-                ))
-            })
+    pub fn owe_speed(
+        &self,
+        keeper: SpeedKeeper,
+        id: &str,
+        before: &SpeedBefore,
+    ) -> Result<(), Error> {
+        let failed = |e| {
+            Error::Failed(format!(
+                "It could not be noted that the pointer gets its old speed back: {e}. See whether it \
+                 has it."
+            ))
+        };
+        self.note_speed(keeper, id, before).map_err(failed)
     }
 
-    fn note_speed(&self, id: &str, before: SpeedBefore) -> io::Result<()> {
+    fn note_speed(&self, keeper: SpeedKeeper, id: &str, before: &SpeedBefore) -> io::Result<()> {
         let owed = if before.is_owed { OWED } else { "" };
         // Written so that reading it gives exactly the same number.
-        let text = format!("{}\n{owed}", before.speed);
-        self.files.write_for(&self.speeds, id, text.as_bytes())
+        let mut text = format!("{}\n{owed}", before.speed);
+        for (i, speed) in before.ours.iter().enumerate() {
+            text += if i == 0 { "\n" } else { " " };
+            text += &speed.to_string();
+        }
+        self.files
+            .write_for(&self.speeds(keeper), id, text.as_bytes())
     }
 
-    /// Of every mouse, connected or not. They get it when the desktop offers it for them. Goes on
-    /// after one that fails.
-    pub fn owe_all_speeds(&self) -> Result<(), Error> {
-        let files = fs::read_dir(&self.speeds).into_iter().flatten().flatten();
-        let mut done = Ok(());
-        for id in files.filter_map(|f| f.file_name().into_string().ok()) {
-            if let Some(before) = self.speed_before(&id) {
-                done = done.and(self.owe_speed(&id, before.speed));
-            }
-        }
-        done
+    /// The speed of the pointer before we changed it first, a file for each model.
+    fn speeds(&self, keeper: SpeedKeeper) -> PathBuf {
+        self.state.join(match keeper {
+            // From when there was no other.
+            SpeedKeeper::Kde => "speeds",
+            SpeedKeeper::Gnome => "speeds-gnome",
+            SpeedKeeper::Cinnamon => "speeds-cinnamon",
+            SpeedKeeper::Mate => "speeds-mate",
+        })
     }
 
     /// It is put back.
-    pub fn forget_speed(&self, id: &str) {
+    pub fn forget_speed(&self, keeper: SpeedKeeper, id: &str) {
         // If it stays, the same is put back once more some day.
-        let _ = remove(&self.speeds, id);
+        let _ = remove(&self.speeds(keeper), id);
     }
 
     /// Fails if there are some that nobody can read: they must not be replaced.
@@ -537,18 +573,22 @@ mod tests {
             let before = SpeedBefore {
                 speed: 0.5,
                 is_owed: false,
+                ours: vec![],
             };
             assert!(store.note_given_back(id).is_err(), "{id}");
             assert!(store.use_with_keys(id).is_err(), "{id}");
-            assert!(store.remember_speed(id, before).is_err(), "{id}");
+            assert!(
+                store.remember_speed(SpeedKeeper::Kde, id, &before).is_err(),
+                "{id}"
+            );
             assert!(store.write_own_file(&file).is_err(), "{id}");
             assert!(store.forget_with_keys(Some(id)).is_err(), "{id}");
             store.note_file(id, Some(&file));
             store.note_file(id, None);
             store.forget_given_back(id);
-            store.forget_speed(id);
+            store.forget_speed(SpeedKeeper::Kde, id);
             assert!(!store.may_use_with_keys(id), "{id}");
-            assert_eq!(store.speed_before(id), None);
+            assert_eq!(store.speed_before(SpeedKeeper::Kde, id), None);
             assert_eq!(store.file_before(id), None);
             assert_eq!(fs::read_to_string(&mine).unwrap(), "precious", "{id}");
         }
@@ -616,7 +656,7 @@ mod tests {
             pipe(path);
         }
         for path in [
-            &home.1.speeds.join("mouse"),
+            &home.1.speeds(SpeedKeeper::Kde).join("mouse"),
             &home.1.hold_key,
             &home.1.steps,
         ] {
@@ -628,7 +668,7 @@ mod tests {
             assert!(saved.trouble.is_some() && !home.1.is_changed(&saved));
             assert!(home.1.save(&mut saved, named("new")).is_err());
             assert!(home.1.touchpad_notes().is_err());
-            assert_eq!(home.1.speed_before("mouse"), None);
+            assert_eq!(home.1.speed_before(SpeedKeeper::Kde, "mouse"), None);
             assert_eq!(home.1.key_note(), KeyNote::default());
             assert!(home.1.last_steps().is_empty());
             // The program may end as soon as it hears that all is done, and leave the folder.
@@ -641,28 +681,54 @@ mod tests {
     #[test]
     fn the_speed_from_before() {
         let mut home = Home::new();
-        assert_eq!(home.1.speed_before("mouse"), None);
-        let before = |speed, is_owed| SpeedBefore { speed, is_owed };
+        assert_eq!(home.1.speed_before(SpeedKeeper::Kde, "mouse"), None);
+        let before = |speed, is_owed| SpeedBefore {
+            speed,
+            is_owed,
+            ours: vec![0.1 + 0.2, -1.0],
+        };
         for speed in [0.25, -0.1, 0.1 + 0.2, 0.0, -1.0] {
             for note in [before(speed, true), before(speed, false)] {
-                home.1.remember_speed("mouse", note).unwrap();
-                assert_eq!(home.1.speed_before("mouse"), Some(note));
+                home.1
+                    .remember_speed(SpeedKeeper::Kde, "mouse", &note)
+                    .unwrap();
+                assert_eq!(home.1.speed_before(SpeedKeeper::Kde, "mouse"), Some(note));
             }
         }
-        home.1.owe_all_speeds().unwrap();
-        assert_eq!(home.1.speed_before("mouse"), Some(before(-1.0, true)));
+        home.1
+            .owe_speed(SpeedKeeper::Kde, "mouse", &before(-1.0, true))
+            .unwrap();
+        assert_eq!(
+            home.1.speed_before(SpeedKeeper::Kde, "mouse"),
+            Some(before(-1.0, true))
+        );
         home.1.files.may = |_| Err(ErrorKind::StorageFull.into());
-        let refused = home.1.remember_speed("mouse", before(0.5, false));
+        let refused = home
+            .1
+            .remember_speed(SpeedKeeper::Kde, "mouse", &before(0.5, false));
         assert!(refused.is_err());
-        assert_eq!(home.1.speed_before("mouse"), Some(before(-1.0, true)));
-        // Without a second word nothing is owed.
-        fs::write(home.1.speeds.join("mouse"), "0.25\n").unwrap();
-        assert_eq!(home.1.speed_before("mouse"), Some(before(0.25, false)));
+        assert_eq!(
+            home.1.speed_before(SpeedKeeper::Kde, "mouse"),
+            Some(before(-1.0, true))
+        );
+        // From 0.6.0. Without a second word nothing is owed.
+        fs::write(home.1.speeds(SpeedKeeper::Kde).join("mouse"), "0.25\n").unwrap();
+        assert_eq!(
+            home.1.speed_before(SpeedKeeper::Kde, "mouse"),
+            Some(SpeedBefore {
+                ours: vec![],
+                ..before(0.25, false)
+            })
+        );
         for rubbish in ["", "fast", "NaN", "inf"] {
-            fs::write(home.1.speeds.join("mouse"), rubbish).unwrap();
-            assert_eq!(home.1.speed_before("mouse"), None, "{rubbish}");
+            fs::write(home.1.speeds(SpeedKeeper::Kde).join("mouse"), rubbish).unwrap();
+            assert_eq!(
+                home.1.speed_before(SpeedKeeper::Kde, "mouse"),
+                None,
+                "{rubbish}"
+            );
         }
-        home.1.forget_speed("mouse");
-        assert!(!home.1.speeds.join("mouse").exists());
+        home.1.forget_speed(SpeedKeeper::Kde, "mouse");
+        assert!(!home.1.speeds(SpeedKeeper::Kde).join("mouse").exists());
     }
 }

@@ -346,6 +346,7 @@ impl FakeHost {
     pub fn unplug(&self, mouse: MouseKey) {
         self.change(|inner| {
             inner.stop_listening(mouse);
+            inner.general.changed_speed = inner.changed_speed();
             inner.mice.remove(&mouse);
             inner.watching.retain(|_, watched| *watched != mouse);
         });
@@ -656,8 +657,15 @@ impl Inner {
             mice: self.mice.values().map(show).collect(),
             profile,
             touchpads,
+            changed_speed: self.changed_speed(),
             ..self.general.clone()
         }
+    }
+
+    /// With those of mice that are not there any more.
+    fn changed_speed(&self) -> ChangedSpeed {
+        let mice = self.mice.values().map(|m| m.shown.speed.changed());
+        mice.fold(self.general.changed_speed, ChangedSpeed::max)
     }
 
     /// What it has to do by these settings.
@@ -863,6 +871,16 @@ impl Inner {
         let mice = self.mice.values().map(|m| &m.shown.mouse);
         let checked = settings.check_change(&self.settings, mice);
         checked.map_err(|problems| Error::Refused(problems.to_string()))
+    }
+}
+
+impl Speed {
+    fn changed(&self) -> ChangedSpeed {
+        match self.desktop_before {
+            None => ChangedSpeed::None,
+            Some(_) if self.is_for_all => ChangedSpeed::OfAll,
+            Some(_) => ChangedSpeed::OfSome,
+        }
     }
 }
 
@@ -1138,13 +1156,19 @@ impl Session for FakeSession {
             if !DESKTOP_SPEED.contains(&speed) {
                 return Err(Error::Refused("There is no such speed.".into()));
             }
-            let shown = &mut mouse.shown.speed;
+            let shown = &mouse.shown.speed;
             if shown.desktop.is_none() {
                 let why = "This desktop does not let us change the speed of this mouse.";
                 return Err(Error::Refused(why.into()));
             }
-            shown.desktop_before = shown.desktop_before.or(shown.desktop);
-            shown.desktop = Some(speed);
+            let all = shown.is_for_all;
+            let key = mouse.shown.key;
+            let mice = inner.mice.values_mut().map(|m| &mut m.shown);
+            for mouse in mice.filter(|m| m.key == key || all && m.speed.is_for_all) {
+                let shown = &mut mouse.speed;
+                shown.desktop_before = shown.desktop_before.or(shown.desktop);
+                shown.desktop = shown.desktop.and(Some(speed));
+            }
             Ok(())
         })
     }
@@ -1361,12 +1385,16 @@ impl Session for FakeSession {
 
     fn give_back(&self, mouse: MouseKey) -> Result<Revision> {
         self.change(|inner| {
-            let model = inner.mouse(mouse)?.shown.mouse.model();
+            let shown = &inner.mouse(mouse)?.shown;
+            let model = shown.mouse.model();
+            // The one of all mice was not changed for a mouse whose page does not have it.
+            let all = shown.speed.is_for_all && shown.speed.desktop.is_some();
             inner.stop_listening(mouse);
             inner.settings.mice.remove(&model);
             inner.given_back.insert(model.clone());
             let mice = inner.mice.values_mut();
-            let same = mice.filter(|m| m.shown.mouse.model() == model);
+            let same =
+                mice.filter(|m| m.shown.mouse.model() == model || all && m.shown.speed.is_for_all);
             same.for_each(Simulated::restore_speed);
             Ok(inner.apply())
         })
@@ -1380,6 +1408,7 @@ impl Session for FakeSession {
             let keys: Vec<_> = inner.mice.keys().copied().collect();
             keys.into_iter().for_each(|key| inner.stop_listening(key));
             inner.mice.values_mut().for_each(Simulated::restore_speed);
+            inner.general.changed_speed = ChangedSpeed::None;
             Ok(inner.apply())
         })
     }

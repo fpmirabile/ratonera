@@ -98,7 +98,7 @@ A calm, rounded app like the others on the computer. Colours, sizes and corners 
 
 | We say | Not |
 |---|---|
-| DPI, DPI up, DPI down, Next DPI | Speed. "Pointer speed" is only that of the desktop, in place of a DPI that cannot be changed |
+| DPI, DPI up, DPI down, Next DPI | Speed. "Pointer speed" is only that of the desktop, in place of a DPI that cannot be changed; "Pointer speed, all mice" where the desktop has only one |
 | Polling rate | Reports per second |
 | Precision mode | Slow pointer, sniper |
 | Drag to scroll | Hold and move to scroll |

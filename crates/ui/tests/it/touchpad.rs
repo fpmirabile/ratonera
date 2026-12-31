@@ -1192,7 +1192,7 @@ fn the_words_fit_the_desktop_and_the_touchpad() {
     );
     let external = words(three_touchpads(), 1);
     assert!(external.contains("Its own keyboard only"), "{external}");
-    for desktop in ["GNOME", "Cinnamon"] {
+    for desktop in ["GNOME", "Cinnamon", "MATE"] {
         let mut all = gnome_touchpads();
         all.desktop = desktop.into();
         (all.off_with_mouse, all.is_on) = (true, false);

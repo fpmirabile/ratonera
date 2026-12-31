@@ -165,14 +165,16 @@ component Service inherits Block {
 }
 
 component Mice inherits Block {
+    property <string> about: (Page.puts-speed-of-all-back ? "Also the pointer speed of all mice. " : "")
+        + "Profiles and macros stay";
     Line {
         text: "Reset all mice";
-        more: "Profiles and macros stay";
+        more: root.about;
         Asking {
             question: Question.reset-all-mice;
             text: "Reset";
             label: "Reset all mice";
-            about: "Profiles and macros stay";
+            about: root.about;
             sure: "Reset all mice";
             returns: "reset-all";
             confirmed => { Page.put-all-back(); Focus.back = "settings"; }

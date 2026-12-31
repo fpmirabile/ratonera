@@ -4,6 +4,7 @@ use crate::common::*;
 use ratonera_daemon::core::Core;
 use ratonera_daemon::desktop;
 use ratonera_daemon::host::Shared;
+use ratonera_daemon::orders::speed::SpeedKeeper;
 use ratonera_daemon::orders::touchpad::{self, Ask, Clicks, Model, Said, Setting, Value};
 use ratonera_daemon::orders::{App, Order};
 use ratonera_daemon::own_files;
@@ -13,7 +14,7 @@ use ratonera_daemon::{Command, MouseLoop, Notice};
 use ratonera_fakes::PrivateBus;
 use ratonera_fakes::desktop::{self as fake, KWin, Kind};
 use ratonera_fakes::gnome::Gnome;
-use ratonera_ipc::contract::{TouchpadWorld, World};
+use ratonera_ipc::contract::{OneSpeedWorld, TouchpadWorld, World};
 use ratonera_ipc::*;
 use ratonera_model::clock::FakeClock;
 use ratonera_model::ipc::{MouseKey, TouchpadKey};
@@ -58,6 +59,16 @@ impl Computer {
         Self::with(sims.map(|(p, s)| (p.to_owned(), s)).into(), dir)
     }
 
+    /// As on GNOME.
+    fn with_one_speed() -> Self {
+        let world = Self::new();
+        world.shared.with(|core| {
+            core.speed_is_kept_by(SpeedKeeper::Gnome);
+            core.desktop_speed(None, Some(0.0));
+        });
+        world
+    }
+
     pub fn with(sims: BTreeMap<String, Simulated>, dir: Dir) -> Self {
         let clock = FakeClock::default();
         let store = Store::new(&dir.0.join("config"), &dir.0.join("state"));
@@ -94,7 +105,9 @@ impl Computer {
         for key in world.state().mice.iter().map(|m| m.key) {
             let generic = |m: &&MouseState| m.key == key && m.own_dpi.is_none();
             if world.state().mice.iter().find(generic).is_some() {
-                world.shared.with(|core| core.desktop_speed(key, Some(0.0)));
+                world
+                    .shared
+                    .with(|core| core.desktop_speed(Some(key), Some(0.0)));
             }
         }
         world.in_front("desktop", "Desktop");
@@ -174,9 +187,11 @@ impl Computer {
             Order::Launch { program, .. } => desk.launched.push(program),
             Order::Notify { title, .. } => desk.notified.push(title),
             Order::Show(text) => desk.shown.push(text),
-            Order::DesktopSpeed(key, speed) => {
-                self.shared
-                    .with(|core| core.desktop_speed(key, Some(speed)));
+            Order::DesktopSpeed(key, speed) | Order::DesktopSpeedBack(key, speed) => {
+                self.shared.with(|core| {
+                    core.speed_order_is_done(key);
+                    core.desktop_speed(key, Some(speed));
+                });
             }
             Order::Touchpad(ask) => {
                 let talk = desk.touchpads.as_ref().expect("nobody has a touchpad");
@@ -448,6 +463,20 @@ mod over_the_bus {
     ratonera_ipc::contract_tests!(super::OverTheBus::new());
 }
 
+mod one_speed {
+    ratonera_ipc::one_speed_contract_tests!(super::Computer::with_one_speed());
+}
+
+impl OneSpeedWorld for Computer {
+    fn unplug(&self, mouse: MouseKey) {
+        let mut desk = self.desk.lock().unwrap();
+        let place = desk.running[&mouse].0.clone();
+        desk.sims.remove(&place);
+        drop(desk);
+        self.look();
+    }
+}
+
 /// Only here, because no macro plays in the made-up service.
 #[test]
 fn a_macro_goes_on_when_nothing_is_different_for_its_mouse() {
@@ -546,6 +575,17 @@ impl Talk {
 pub enum Desk {
     Kde(KWin),
     Gnome(Gnome),
+    Mate(Gnome),
+}
+
+impl Desk {
+    /// With `gsettings`.
+    pub fn gnome(&self) -> Option<&Gnome> {
+        match self {
+            Desk::Kde(_) => None,
+            Desk::Gnome(gnome) | Desk::Mate(gnome) => Some(gnome),
+        }
+    }
 }
 
 /// A laptop.
@@ -585,13 +625,14 @@ impl Laptop {
         Self::with(|bus| Desk::Gnome(Gnome::cinnamon(bus)))
     }
 
+    pub fn mate() -> Self {
+        Self::with(|bus| Desk::Mate(Gnome::mate(bus)))
+    }
+
     fn with(desk: impl FnOnce(&PrivateBus) -> Desk) -> Self {
         let (world, bus) = (Computer::new(), PrivateBus::start());
         let desk = desk(&bus);
-        let path = match &desk {
-            Desk::Kde(_) => String::new(),
-            Desk::Gnome(gnome) => gnome.path(),
-        };
+        let path = desk.gnome().map_or_else(String::new, Gnome::path);
         world.desk.lock().unwrap().touchpads = Some(Talk::start(&bus, path));
         world.touchpads(vec![found(TOUCHPAD, &fake::Touchpad::default())]);
         Laptop {
@@ -626,7 +667,15 @@ impl Laptop {
             (Desk::Gnome(gnome), Value::Number(number)) => {
                 gnome.write(key_of(setting), &format!("{number:?}"));
             }
-            (Desk::Gnome(gnome), Value::Switch(on)) => {
+            (Desk::Mate(mate), Value::Clicks(clicks)) => {
+                let button = if clicks == Clicks::Fingers { "3" } else { "0" };
+                mate.write("two-finger-click", button);
+            }
+            (Desk::Mate(mate), Value::Number(number)) => {
+                let number = (number + 1.0) * 4.5 + 1.0;
+                mate.write("motion-acceleration", &format!("{number:?}"));
+            }
+            (Desk::Gnome(gnome) | Desk::Mate(gnome), Value::Switch(on)) => {
                 gnome.write(key_of(setting), &on.to_string());
             }
         }
@@ -658,6 +707,19 @@ impl Laptop {
                     None => Value::Number(other.parse().unwrap()),
                 },
             },
+            Desk::Mate(mate) => match setting {
+                Setting::Speed => {
+                    let number: f64 = mate.read("motion-acceleration").parse().unwrap();
+                    let is_untouched = number == -1.0;
+                    let speed = (number - 1.0) / 4.5 - 1.0;
+                    Value::Number(if is_untouched { 0.0 } else { speed })
+                }
+                Setting::TwoFingerRightClick => {
+                    let is_right = mate.read("two-finger-click") == "3";
+                    Value::Clicks([Clicks::Areas, Clicks::Fingers][usize::from(is_right)])
+                }
+                _ => Value::Switch(mate.read(key_of(setting)) == "true"),
+            },
         }
     }
 
@@ -665,7 +727,7 @@ impl Laptop {
     pub fn writes(&self) -> Vec<String> {
         match &self.desk {
             Desk::Kde(kwin) => kwin.writes(),
-            Desk::Gnome(gnome) => gnome.writes(),
+            Desk::Gnome(gnome) | Desk::Mate(gnome) => gnome.writes(),
         }
     }
 }
@@ -751,24 +813,26 @@ impl TouchpadWorld for Laptop {
     fn switch_touchpad(&self, _: TouchpadKey, on: bool) {
         match &self.desk {
             Desk::Kde(kwin) => drop(kwin.touchpad(TOUCHPAD, |t| t.is_on = on)),
-            Desk::Gnome(gnome) => {
-                gnome.write("send-events", if on { "'enabled'" } else { "'disabled'" });
-            }
+            Desk::Gnome(gnome) | Desk::Mate(gnome) => gnome.switch_touchpads(on),
         }
     }
 
     fn is_touchpad_on(&self, _: TouchpadKey) -> bool {
         match &self.desk {
             Desk::Kde(kwin) => kwin.touchpad(TOUCHPAD, |_| {}).is_on,
-            Desk::Gnome(gnome) => gnome.read("send-events") != "'disabled'",
+            Desk::Gnome(gnome) | Desk::Mate(gnome) => gnome.are_touchpads_on(),
         }
     }
 
     fn takes_changes(&self, _: TouchpadKey, takes: bool) {
         match &self.desk {
             Desk::Kde(kwin) => drop(kwin.touchpad(TOUCHPAD, |t| t.takes_changes = takes)),
-            Desk::Gnome(gnome) => gnome.takes_changes(takes),
+            Desk::Gnome(gnome) | Desk::Mate(gnome) => gnome.takes_changes(takes),
         }
+    }
+
+    fn has_off_with_mouse(&self) -> bool {
+        !matches!(self.desk, Desk::Mate(_))
     }
 }
 
@@ -782,4 +846,8 @@ mod touchpad_on_gnome {
 
 mod touchpad_on_cinnamon {
     ratonera_ipc::touchpad_contract_tests!(super::Laptop::cinnamon());
+}
+
+mod touchpad_on_mate {
+    ratonera_ipc::touchpad_contract_tests!(super::Laptop::mate());
 }

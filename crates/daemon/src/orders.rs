@@ -2,6 +2,7 @@
 //! and those who carry out (`shell` and `desktop`). Nothing here does anything or knows how it is done,
 //! so no `tokio` and no `zbus`.
 pub mod hold_key;
+pub mod speed;
 pub mod touchpad;
 
 use crate::Command;
@@ -83,8 +84,10 @@ pub enum Order {
     },
     /// On the screen for a moment, in the place of the one before.
     Show(String),
-    /// From -1 to 1.
-    DesktopSpeed(MouseKey, f64),
+    /// From -1 to 1. No mouse: of all, where the desktop has only one speed.
+    DesktopSpeed(Option<MouseKey>, f64),
+    /// The one that the desktop had before the first `DesktopSpeed`.
+    DesktopSpeedBack(Option<MouseKey>, f64),
     /// Read the speed of the pointer again, for every mouse.
     LookAtSpeeds,
     /// The answer goes to `Core::touchpad_said`.

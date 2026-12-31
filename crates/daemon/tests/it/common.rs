@@ -35,6 +35,18 @@ impl Drop for Dir {
     }
 }
 
+/// As xorshift by Marsaglia: the same every time.
+pub struct Dice(pub u32);
+
+impl Dice {
+    pub fn roll(&mut self, sides: u32) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        self.0 % sides
+    }
+}
+
 pub fn key(key: u16) -> Action {
     Action::Key {
         key,

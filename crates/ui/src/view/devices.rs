@@ -4,7 +4,7 @@ use super::memory::Thing;
 use super::news::Service;
 use super::trouble::{is_silent, is_unknown};
 use super::{Place, Repair, View, short};
-use ratonera_ipc::{ByHand, Fix, Link, MouseState, WhichTouchpad};
+use ratonera_ipc::{ByHand, ChangedSpeed, Fix, Link, MouseState, WhichTouchpad};
 use ratonera_model::ipc::{Battery, BatteryLevel, MouseKey, TouchpadKey};
 use ratonera_model::{Bus, Mouse};
 use std::collections::BTreeMap;
@@ -386,9 +386,13 @@ impl View {
 
     /// Whether anything is changed for any mouse, connected or not.
     pub fn can_put_all_back(&self) -> bool {
-        let has_own_speed = |m: &MouseState| m.speed.desktop_before.is_some();
-        self.service == Service::Running
-            && (!self.settings().mice.is_empty() || self.state.mice.iter().any(has_own_speed))
+        let has_speeds = self.state.changed_speed != ChangedSpeed::None;
+        self.service == Service::Running && (!self.settings().mice.is_empty() || has_speeds)
+    }
+
+    /// "Reset all mice" changes the pointer speed also for mice that Ratonera does not know.
+    pub fn puts_speed_of_all_back(&self) -> bool {
+        self.state.changed_speed == ChangedSpeed::OfAll
     }
 
     /// Every mouse out of every profile. Profiles, macros and touchpads stay.

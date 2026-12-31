@@ -4,7 +4,7 @@ use super::memory::Thing;
 use super::news::Request;
 use super::typing::Owner;
 use super::{Field, Line, Panel, Place, Speed, View, actions, speed};
-use ratonera_ipc::{DESKTOP_SPEED, Link};
+use ratonera_ipc::{DESKTOP_SPEED, Link, MouseState};
 use ratonera_model::{Action, DpiSettings, Lifetime, MAX_DPI_STAGES, device::DpiRange};
 
 /// What a hand can take on the ruler.
@@ -101,6 +101,12 @@ impl View {
             return speed::of_mouse(self.dpi_ranges()?, &dpi, now);
         }
         self.desktop_speed().map(speed::of_desktop)
+    }
+
+    /// The desktop has only one for all mice, and that is what the page shows.
+    pub fn is_speed_for_all(&self) -> bool {
+        let is_so = |m: &MouseState| m.speed.is_for_all;
+        self.place == Place::Mouse && self.dpi().is_none() && self.mouse().is_some_and(is_so)
     }
 
     /// What a hand at this place would choose.
